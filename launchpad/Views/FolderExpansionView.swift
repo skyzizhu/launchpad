@@ -16,6 +16,7 @@ struct FolderExpansionView: View {
     let mode: LaunchpadMode
     let heroPresented: Bool
     let heroNamespace: Namespace.ID
+    let sourceFrame: CGRect?
     var onRequestClose: () -> Void
     var onLaunchApp: (AppItem) -> Void
     var onBeginAppDrag: (AppItem) -> Void
@@ -39,6 +40,7 @@ struct FolderExpansionView: View {
         mode: LaunchpadMode,
         heroPresented: Bool,
         heroNamespace: Namespace.ID,
+        sourceFrame: CGRect?,
         onRequestClose: @escaping () -> Void,
         onLaunchApp: @escaping (AppItem) -> Void,
         onBeginAppDrag: @escaping (AppItem) -> Void,
@@ -49,6 +51,7 @@ struct FolderExpansionView: View {
         self.mode = mode
         self.heroPresented = heroPresented
         self.heroNamespace = heroNamespace
+        self.sourceFrame = sourceFrame
         self.onRequestClose = onRequestClose
         self.onLaunchApp = onLaunchApp
         self.onBeginAppDrag = onBeginAppDrag
@@ -103,9 +106,10 @@ struct FolderExpansionView: View {
     }
 
     private var showsHeroPanel: Bool {
-        guard heroPresented else { return false }
         switch mode {
-        case .openingFolder(let id), .folder(let id), .closingFolder(let id):
+        case .openingFolder(let id), .folder(let id):
+            return heroPresented && id == folder.id
+        case .closingFolder(let id):
             return id == folder.id
         case .home, .switchingFolder:
             return false
@@ -113,69 +117,105 @@ struct FolderExpansionView: View {
     }
 
     private func folderPanel(panelRect: CGRect, metrics: FolderPanelMetrics) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: shellCornerRadius(metrics), style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    RoundedRectangle(cornerRadius: shellCornerRadius(metrics), style: .continuous)
-                        .fill(Color(red: 0.44, green: 0.42, blue: 0.39).opacity(0.12))
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: shellCornerRadius(metrics), style: .continuous)
-                        .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
-                }
-                .shadow(color: .black.opacity(0.22), radius: 18, y: 9)
-                .matchedGeometryEffect(
-                    id: FolderHeroElement.panel(folder.id),
-                    in: heroNamespace,
-                    properties: .frame,
-                    anchor: .center,
-                    isSource: false
-                )
+        let shellRect = shellExpanded ? panelRect : sourceRect(for: panelRect)
+        let previewEdge = shellExpanded
+            ? metrics.previewSize
+            : sourcePreviewSize(for: panelRect)
+
+        return ZStack {
+            ZStack {
+                RoundedRectangle(cornerRadius: shellCornerRadius(metrics), style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: shellCornerRadius(metrics), style: .continuous)
+                            .fill(Color(red: 0.44, green: 0.42, blue: 0.39).opacity(0.12))
+                    }
+                    .opacity(shellExpanded ? 1 : 0)
+
+                RoundedRectangle(cornerRadius: shellCornerRadius(metrics), style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+                    .opacity(shellExpanded ? 0 : 1)
+
+                RoundedRectangle(cornerRadius: shellCornerRadius(metrics), style: .continuous)
+                    .stroke(
+                        Color.white.opacity(shellExpanded ? 0.16 : 0.15),
+                        lineWidth: shellExpanded ? 0.8 : max(0.8, shellRect.width / 86)
+                    )
+            }
+            .frame(width: shellRect.width, height: shellRect.height)
+            .clipShape(
+                RoundedRectangle(cornerRadius: shellCornerRadius(metrics), style: .continuous)
+            )
+            .shadow(
+                color: .black.opacity(shellExpanded ? 0.22 : 0.15),
+                radius: shellExpanded ? 18 : 8,
+                y: shellExpanded ? 9 : 4
+            )
+            .position(x: shellRect.midX, y: shellRect.midY)
+            .contentShape(
+                RoundedRectangle(cornerRadius: shellCornerRadius(metrics), style: .continuous)
+            )
+            .allowsHitTesting(isInteractive)
+            .onTapGesture { }
 
             FolderPreviewGridView(
                 apps: Array(folder.children.prefix(9)),
-                size: metrics.previewSize
+                size: previewEdge
             )
-            .matchedGeometryEffect(
-                id: FolderHeroElement.preview(folder.id),
-                in: heroNamespace,
-                properties: .frame,
-                anchor: .center,
-                isSource: false
-            )
-            .scaleEffect(previewVisible ? 1 : 1.15)
-            .opacity(previewVisible ? 1 : 0)
+                .scaleEffect(previewVisible ? 1 : 1.04)
+                .opacity(previewVisible ? 1 : 0)
+                .position(x: shellRect.midX, y: shellRect.midY)
+                .allowsHitTesting(false)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVGrid(
-                    columns: metrics.columns,
-                    alignment: .center,
-                    spacing: metrics.rowSpacing
-                ) {
-                    ForEach(folder.children) { app in
-                        folderAppIcon(app, metrics: metrics)
+            ZStack {
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVGrid(
+                        columns: metrics.columns,
+                        alignment: .center,
+                        spacing: metrics.rowSpacing
+                    ) {
+                        ForEach(folder.children) { app in
+                            folderAppIcon(app, metrics: metrics)
+                        }
                     }
+                    .padding(.horizontal, metrics.horizontalPadding)
+                    .frame(
+                        minHeight: metrics.centeredGridHeight,
+                        alignment: .center
+                    )
+                    .padding(.vertical, metrics.verticalPadding)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .scaleEffect(contentVisible ? 1 : 0.985)
+                    .offset(y: contentVisible || LaunchpadAnimation.reduceMotion ? 0 : 2)
+                    .opacity(contentVisible ? 1 : 0)
                 }
-                .padding(.horizontal, metrics.horizontalPadding)
-                .frame(
-                    minHeight: metrics.centeredGridHeight,
-                    alignment: .center
-                )
-                .padding(.vertical, metrics.verticalPadding)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .scaleEffect(contentVisible ? 1 : 0.96)
-                .offset(y: contentVisible || LaunchpadAnimation.reduceMotion ? 0 : 6)
-                .opacity(contentVisible ? 1 : 0)
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
+            .frame(width: panelRect.width, height: panelRect.height)
+            .clipShape(RoundedRectangle(cornerRadius: metrics.cornerRadius, style: .continuous))
+            .compositingGroup()
+            .contentShape(RoundedRectangle(cornerRadius: metrics.cornerRadius, style: .continuous))
+            .scaleEffect(
+                x: shellExpanded ? 1 : sourceScaleX(for: panelRect),
+                y: shellExpanded ? 1 : sourceScaleY(for: panelRect),
+                anchor: .center
+            )
+            .offset(
+                x: shellExpanded ? 0 : sourceOffsetX(for: panelRect),
+                y: shellExpanded ? 0 : sourceOffsetY(for: panelRect)
+            )
+            .position(x: panelRect.midX, y: panelRect.midY)
+            .allowsHitTesting(isInteractive)
+            .onTapGesture { }
         }
-        .frame(width: panelRect.width, height: panelRect.height)
-        .clipShape(RoundedRectangle(cornerRadius: metrics.cornerRadius, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: metrics.cornerRadius, style: .continuous))
-        .position(x: panelRect.midX, y: panelRect.midY)
-        .allowsHitTesting(isInteractive)
-        .onTapGesture { }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            SpatialTapGesture().onEnded { value in
+                guard isInteractive, !panelRect.contains(value.location) else { return }
+                onRequestClose()
+            }
+        )
     }
 
     private func folderAppIcon(_ app: AppItem, metrics: FolderPanelMetrics) -> some View {
@@ -289,12 +329,22 @@ struct FolderExpansionView: View {
 
     private func beginContentDismissal() {
         transitionGeneration += 1
+        let generation = transitionGeneration
         withAnimation(FolderModeAnimation.detailsClose) {
             titleVisible = false
             contentVisible = false
         }
-        withAnimation(FolderModeAnimation.previewFadeIn) {
-            previewVisible = true
+
+        // Let the full app grid clear before restoring the compact preview.
+        // Otherwise both icon sets remain visible while the shell is already
+        // approaching its source frame, which makes the final frames look busy.
+        schedule(after: FolderModeAnimation.closePreviewRevealDelay, generation: generation) {
+            withAnimation(FolderModeAnimation.previewFadeIn) {
+                previewVisible = true
+            }
+        }
+        schedule(after: FolderModeAnimation.closeContentLead, generation: generation) {
+            beginHeroCollapse()
         }
         editingName = false
     }
@@ -317,7 +367,45 @@ struct FolderExpansionView: View {
     }
 
     private func shellCornerRadius(_ metrics: FolderPanelMetrics) -> CGFloat {
-        shellExpanded ? metrics.cornerRadius : 22
+        guard !shellExpanded, let sourceFrame else { return metrics.cornerRadius }
+        return sourceFrame.width * (26.0 / 116.0)
+    }
+
+    private func sourceRect(for panelRect: CGRect) -> CGRect {
+        guard let sourceFrame else {
+            let edge = min(panelRect.width, panelRect.height) * 0.16
+            return CGRect(
+                x: panelRect.midX - edge / 2,
+                y: panelRect.midY - edge / 2,
+                width: edge,
+                height: edge
+            )
+        }
+        return sourceFrame
+    }
+
+    private func sourcePreviewSize(for panelRect: CGRect) -> CGFloat {
+        sourceRect(for: panelRect).width * (84.0 / 116.0)
+    }
+
+    private func sourceScaleX(for panelRect: CGRect) -> CGFloat {
+        guard let sourceFrame, panelRect.width > 0 else { return 0.08 }
+        return max(sourceFrame.width / panelRect.width, 0.01)
+    }
+
+    private func sourceScaleY(for panelRect: CGRect) -> CGFloat {
+        guard let sourceFrame, panelRect.height > 0 else { return 0.08 }
+        return max(sourceFrame.height / panelRect.height, 0.01)
+    }
+
+    private func sourceOffsetX(for panelRect: CGRect) -> CGFloat {
+        guard let sourceFrame else { return 0 }
+        return sourceFrame.midX - panelRect.midX
+    }
+
+    private func sourceOffsetY(for panelRect: CGRect) -> CGFloat {
+        guard let sourceFrame else { return 0 }
+        return sourceFrame.midY - panelRect.midY
     }
 
     private func launch(_ app: AppItem) {

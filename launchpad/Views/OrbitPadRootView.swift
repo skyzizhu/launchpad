@@ -24,6 +24,8 @@ struct OrbitPadRootView: View {
     @State private var lastItemInteractionAt: Date = .distantPast
     @State private var hoveredGridItemId: String?
     @State private var openingFolderItemId: String?
+    @State private var folderHeroFrames: [UUID: CGRect] = [:]
+    @State private var activeFolderSourceFrame: CGRect?
     @State private var overlayPhase: LaunchpadOverlayPhase = .preparing
     @State private var chromeVisible = false
     @State private var launchPhase: LaunchpadIconLaunchPhase = .idle
@@ -134,6 +136,7 @@ struct OrbitPadRootView: View {
                     mode: launchpadMode,
                     heroPresented: openingFolderItemId != nil,
                     heroNamespace: folderHeroNamespace,
+                    sourceFrame: activeFolderSourceFrame,
                     onRequestClose: beginCloseFolder,
                     onLaunchApp: launchFolderApp,
                     onBeginAppDrag: beginFolderAppDrag,
@@ -165,6 +168,10 @@ struct OrbitPadRootView: View {
             }
         }
         .environmentObject(IconCache.shared)
+        .coordinateSpace(name: FolderHeroCoordinateSpace.name)
+        .onPreferenceChange(FolderHeroFramePreferenceKey.self) { frames in
+            folderHeroFrames = frames
+        }
         .alert(settings.text(.unableToMoveToTrash), isPresented: Binding(
             get: { trashError != nil },
             set: { if !$0 { trashError = nil } }
@@ -624,6 +631,7 @@ struct OrbitPadRootView: View {
         folderTransitionGeneration += 1
         let generation = folderTransitionGeneration
         folderTransitionActive = true
+        activeFolderSourceFrame = folderHeroFrames[folder.id]
         searchFocused = false
         withAnimation(FolderModeAnimation.heroOpen) {
             openingFolderItemId = itemId
@@ -664,9 +672,6 @@ struct OrbitPadRootView: View {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + FolderModeAnimation.closeContentLead) {
             guard generation == folderTransitionGeneration else { return }
-            withAnimation(FolderModeAnimation.heroClose) {
-                openingFolderItemId = nil
-            }
             withAnimation(FolderModeAnimation.homeRestore) {
                 folderHomeHidden = false
             }
@@ -708,6 +713,7 @@ struct OrbitPadRootView: View {
         folderHomeHidden = false
         folderTransitionActive = false
         openingFolderItemId = nil
+        activeFolderSourceFrame = nil
         postMenuBarOverlayAlpha(LaunchpadBackdrop.baseVeilAlpha, duration: 0.08)
     }
 

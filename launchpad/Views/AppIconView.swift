@@ -196,16 +196,13 @@ struct AppIconView: View {
                 .resizable()
                 .scaledToFit()
         case .folder(let folder):
-            if isOpening {
-                Color.clear
-                    .frame(width: geometry.iconSize, height: geometry.iconSize)
-            } else {
-                FolderHeroIconView(
-                    folder: folder,
-                    size: geometry.iconSize,
-                    namespace: folderHeroNamespace
-                )
-            }
+            // Keep the compact preview mounted while its Hero shell is open.
+            // The containing cell is already hidden by `cellOpacity`, so this
+            // pre-renders the 3x3 icons for a frame-perfect handoff on close.
+            FolderHeroIconView(
+                folder: folder,
+                size: geometry.iconSize
+            )
         }
     }
 
@@ -229,7 +226,6 @@ struct AppIconView: View {
 private struct FolderHeroIconView: View {
     let folder: FolderItem
     let size: CGFloat
-    let namespace: Namespace.ID
 
     var body: some View {
         let inset = size * (6.0 / 128.0)
@@ -244,24 +240,20 @@ private struct FolderHeroIconView: View {
                     RoundedRectangle(cornerRadius: size * (26.0 / 128.0), style: .continuous)
                         .stroke(Color.white.opacity(0.15), lineWidth: max(0.8, size / 86))
                 }
-                .padding(inset)
+                .frame(width: baseEdge, height: baseEdge)
                 .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
-                .matchedGeometryEffect(
-                    id: FolderHeroElement.panel(folder.id),
-                    in: namespace,
-                    properties: .frame,
-                    anchor: .center,
-                    isSource: true
-                )
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: FolderHeroFramePreferenceKey.self,
+                            value: [
+                                folder.id: proxy.frame(in: .named(FolderHeroCoordinateSpace.name))
+                            ]
+                        )
+                    }
+                }
 
             FolderPreviewGridView(apps: Array(folder.children.prefix(9)), size: previewSize)
-                .matchedGeometryEffect(
-                    id: FolderHeroElement.preview(folder.id),
-                    in: namespace,
-                    properties: .frame,
-                    anchor: .center,
-                    isSource: true
-                )
         }
         .frame(width: size, height: size)
     }

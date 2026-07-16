@@ -43,9 +43,16 @@ enum LaunchpadMode: Equatable {
     case switchingFolder(from: UUID, to: UUID)
 }
 
-enum FolderHeroElement: Hashable {
-    case panel(UUID)
-    case preview(UUID)
+enum FolderHeroCoordinateSpace {
+    static let name = "OrbitPadFolderHeroCoordinateSpace"
+}
+
+struct FolderHeroFramePreferenceKey: PreferenceKey {
+    static var defaultValue: [UUID: CGRect] = [:]
+
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
 }
 
 enum LaunchpadAnimation {
@@ -105,12 +112,13 @@ enum LaunchpadAnimation {
 }
 
 enum FolderModeAnimation {
-    static let openTotalDuration: TimeInterval = LaunchpadAnimation.reduceMotion ? 0.12 : 0.44
-    static let closeTotalDuration: TimeInterval = LaunchpadAnimation.reduceMotion ? 0.12 : 0.40
-    static let previewFadeDelay: TimeInterval = LaunchpadAnimation.reduceMotion ? 0 : 0.025
-    static let contentRevealDelay: TimeInterval = LaunchpadAnimation.reduceMotion ? 0 : 0.04
-    static let titleRevealDelay: TimeInterval = LaunchpadAnimation.reduceMotion ? 0 : 0.055
-    static let closeContentLead: TimeInterval = LaunchpadAnimation.reduceMotion ? 0 : 0.025
+    static let openTotalDuration: TimeInterval = LaunchpadAnimation.reduceMotion ? 0.12 : 0.45
+    static let closeTotalDuration: TimeInterval = LaunchpadAnimation.reduceMotion ? 0.12 : 0.43
+    static let previewFadeDelay: TimeInterval = 0
+    static let contentRevealDelay: TimeInterval = LaunchpadAnimation.reduceMotion ? 0 : 0.015
+    static let titleRevealDelay: TimeInterval = LaunchpadAnimation.reduceMotion ? 0 : 0.035
+    static let closePreviewRevealDelay: TimeInterval = LaunchpadAnimation.reduceMotion ? 0 : 0.035
+    static let closeContentLead: TimeInterval = LaunchpadAnimation.reduceMotion ? 0 : 0.06
     static let folderLaunchDelay: TimeInterval = LaunchpadAnimation.reduceMotion ? 0.06 : 0.075
 
     static var homeExit: Animation {
@@ -128,13 +136,19 @@ enum FolderModeAnimation {
     static var heroOpen: Animation {
         LaunchpadAnimation.reduceMotion
             ? .easeOut(duration: openTotalDuration)
-            : .timingCurve(0.18, 0.84, 0.22, 1.00, duration: openTotalDuration)
+            : .timingCurve(0.20, 0.82, 0.22, 1.00, duration: openTotalDuration)
     }
 
     static var heroClose: Animation {
         LaunchpadAnimation.reduceMotion
             ? .easeOut(duration: closeTotalDuration)
-            : .timingCurve(0.20, 0.80, 0.24, 1.00, duration: closeTotalDuration - closeContentLead)
+            : .timingCurve(
+                0.22,
+                0.76,
+                0.24,
+                1.00,
+                duration: closeTotalDuration - closeContentLead
+            )
     }
 
     /// The app grid finishes at the same instant as the expanding shell. This
@@ -154,19 +168,25 @@ enum FolderModeAnimation {
     static var detailsOpen: Animation {
         LaunchpadAnimation.reduceMotion
             ? .easeOut(duration: 0.12)
-            : .timingCurve(0.20, 0.82, 0.24, 1.00, duration: 0.20)
+            : .timingCurve(
+                0.20,
+                0.82,
+                0.22,
+                1.00,
+                duration: openTotalDuration - titleRevealDelay
+            )
     }
 
     static var detailsClose: Animation {
         LaunchpadAnimation.reduceMotion
             ? .easeOut(duration: 0.10)
-            : .easeOut(duration: 0.11)
+            : .timingCurve(0.22, 0.76, 0.24, 1.00, duration: 0.10)
     }
 
     static var previewFadeOut: Animation {
         LaunchpadAnimation.reduceMotion
             ? .easeOut(duration: 0.08)
-            : .easeOut(duration: 0.10)
+            : .easeOut(duration: 0.12)
     }
 
     static var previewFadeIn: Animation {
