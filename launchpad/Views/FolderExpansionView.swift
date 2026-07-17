@@ -15,7 +15,6 @@ struct FolderExpansionView: View {
     let folder: FolderItem
     let mode: LaunchpadMode
     let heroPresented: Bool
-    let heroNamespace: Namespace.ID
     let sourceFrame: CGRect?
     var onRequestClose: () -> Void
     var onLaunchApp: (AppItem) -> Void
@@ -32,6 +31,7 @@ struct FolderExpansionView: View {
     @State private var draggedAppId: String?
     @State private var ejectionCoordinator = FolderEjectionCoordinator()
     @State private var transitionGeneration = 0
+    @FocusState private var nameFieldFocused: Bool
     @EnvironmentObject private var settings: AppSettings
 
     init(
@@ -39,7 +39,6 @@ struct FolderExpansionView: View {
         folder: FolderItem,
         mode: LaunchpadMode,
         heroPresented: Bool,
-        heroNamespace: Namespace.ID,
         sourceFrame: CGRect?,
         onRequestClose: @escaping () -> Void,
         onLaunchApp: @escaping (AppItem) -> Void,
@@ -50,7 +49,6 @@ struct FolderExpansionView: View {
         self.folder = folder
         self.mode = mode
         self.heroPresented = heroPresented
-        self.heroNamespace = heroNamespace
         self.sourceFrame = sourceFrame
         self.onRequestClose = onRequestClose
         self.onLaunchApp = onLaunchApp
@@ -260,14 +258,14 @@ struct FolderExpansionView: View {
     private func folderTitle(panelRect: CGRect, width: CGFloat) -> some View {
         Group {
             if editingName {
-                TextField(settings.text(.folderPlaceholder), text: $nameDraft, onCommit: {
-                    viewModel.rename(folder: folder.id, to: nameDraft)
-                    editingName = false
-                })
+                TextField(settings.text(.folderPlaceholder), text: $nameDraft)
                 .textFieldStyle(.plain)
                 .font(.system(size: 40, weight: .medium))
                 .foregroundStyle(.white)
+                .tint(.white)
                 .multilineTextAlignment(.center)
+                .focused($nameFieldFocused)
+                .onSubmit(commitFolderName)
             } else {
                 Text(folder.name)
                     .font(.system(size: 40, weight: .medium))
@@ -275,15 +273,21 @@ struct FolderExpansionView: View {
                     .shadow(color: .black.opacity(0.45), radius: 1.5, y: 1)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
-                    .onTapGesture { editingName = true }
+                    .onTapGesture(perform: beginEditingFolderName)
             }
         }
-        .frame(width: width, height: 44)
+        .frame(width: width, height: 56)
         .position(x: panelRect.midX, y: panelRect.minY - 56)
         .offset(y: titleVisible || LaunchpadAnimation.reduceMotion ? 0 : 4)
         .opacity(titleVisible ? 1 : 0)
         .allowsHitTesting(isInteractive)
+        .onChange(of: nameFieldFocused) { wasFocused, isFocused in
+            if wasFocused && !isFocused && editingName {
+                commitFolderName()
+            }
+        }
     }
 
     private var isInteractive: Bool {
@@ -325,6 +329,22 @@ struct FolderExpansionView: View {
                 titleVisible = true
             }
         }
+    }
+
+    private func beginEditingFolderName() {
+        guard isInteractive else { return }
+        nameDraft = folder.name
+        editingName = true
+        DispatchQueue.main.async {
+            nameFieldFocused = true
+        }
+    }
+
+    private func commitFolderName() {
+        guard editingName else { return }
+        viewModel.rename(folder: folder.id, to: nameDraft)
+        editingName = false
+        nameFieldFocused = false
     }
 
     private func beginContentDismissal() {

@@ -19,11 +19,8 @@ struct AppIconView: View {
     let isFolderMergeCandidate: Bool
     let isFolderMergeTarget: Bool
     let isOpening: Bool
-    let animationIndex: Int
-    let overlayPhase: LaunchpadOverlayPhase
     let launchPhase: LaunchpadIconLaunchPhase
     let launchingItemId: String?
-    let folderHeroNamespace: Namespace.ID
     var onClick: () -> Void
     var onOpen: () -> Void
     var onShowInFinder: () -> Void

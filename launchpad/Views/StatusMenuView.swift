@@ -16,15 +16,28 @@ struct StatusMenuView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            menuRow(title: settings.text(.openOrbitPad), action: onOpen)
+            menuRow(
+                title: settings.text(.openOrbitPad),
+                systemImage: "circle.grid.3x3.fill",
+                action: onOpen
+            )
 
             separator
 
-            menuRow(title: settings.text(.settings), action: onSettings)
+            menuRow(
+                title: settings.text(.settings),
+                systemImage: "gearshape",
+                action: onSettings
+            )
 
             separator
 
-            menuRow(title: settings.text(.quit), shortcut: "⌘ Q", action: onQuit)
+            menuRow(
+                title: settings.text(.quit),
+                systemImage: "power",
+                shortcut: "⌘ Q",
+                action: onQuit
+            )
         }
         .padding(.vertical, 6)
         .background(StatusMenuMaterial().clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous)))
@@ -33,12 +46,24 @@ struct StatusMenuView: View {
                 .stroke(Color.white.opacity(0.24), lineWidth: 0.6)
         }
         .environment(\.layoutDirection, settings.layoutDirection)
-        .preferredColorScheme(.light)
+        .environment(\.locale, settings.locale)
+        .preferredColorScheme(settings.colorScheme)
     }
 
-    private func menuRow(title: String, shortcut: String? = nil, action: @escaping () -> Void) -> some View {
+    private func menuRow(
+        title: String,
+        systemImage: String,
+        shortcut: String? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: 9) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(.primary)
+                    .frame(width: 16, height: 16)
+                    .accessibilityHidden(true)
+
                 Text(title)
                     .font(.system(size: 14, weight: .regular))
                     .foregroundStyle(.primary)
@@ -74,7 +99,6 @@ private struct StatusMenuMaterial: NSViewRepresentable {
         view.material = .popover
         view.blendingMode = .behindWindow
         view.state = .active
-        view.appearance = NSAppearance(named: .aqua)
         return view
     }
 
@@ -82,6 +106,5 @@ private struct StatusMenuMaterial: NSViewRepresentable {
         nsView.material = .popover
         nsView.blendingMode = .behindWindow
         nsView.state = .active
-        nsView.appearance = NSAppearance(named: .aqua)
     }
 }

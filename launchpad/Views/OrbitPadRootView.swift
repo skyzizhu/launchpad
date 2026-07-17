@@ -14,11 +14,10 @@ import UniformTypeIdentifiers
 struct OrbitPadRootView: View {
     @ObservedObject var viewModel: OrbitPadViewModel
     @StateObject private var gridDragSession = GridDragSession()
+    @State private var pagerInteraction = PagerInteractionState()
     @State private var edgePagingCoordinator = GridEdgePagingCoordinator()
-    @Namespace private var folderHeroNamespace
     @State private var dragOffset: CGFloat = 0
     @State private var pageWidth: CGFloat = 0
-    @State private var scrollPageID: Int?
     @State private var pendingTrash: AppItem?
     @State private var trashError: String?
     @State private var lastItemInteractionAt: Date = .distantPast
@@ -38,8 +37,6 @@ struct OrbitPadRootView: View {
     @State private var folderTransitionActive = false
     @State private var isPaging = false
     @State private var activePageRenderSet: Set<Int>?
-    @State private var horizontalScrollAccumulator: CGFloat = 0
-    @State private var pagingResetTask: Task<Void, Never>?
     @State private var searchFocused = false
     @EnvironmentObject private var settings: AppSettings
 
@@ -94,7 +91,6 @@ struct OrbitPadRootView: View {
                 if width > 1 {
                     pageWidth = width
                 }
-                scrollPageID = viewModel.currentPage
                 beginOpenAnimation()
             }
             .onChange(of: width) { _, new in
@@ -113,7 +109,6 @@ struct OrbitPadRootView: View {
             .onReceive(NotificationCenter.default.publisher(for: .orbitPadWillPresentPanel)) { _ in
                 resetTransientStateForPresentation()
                 searchFocused = false
-                scrollPageID = viewModel.currentPage
                 beginOpenAnimation()
             }
             .onReceive(NotificationCenter.default.publisher(for: .orbitPadEscape)) { _ in
@@ -135,7 +130,6 @@ struct OrbitPadRootView: View {
                     folder: folder,
                     mode: launchpadMode,
                     heroPresented: openingFolderItemId != nil,
-                    heroNamespace: folderHeroNamespace,
                     sourceFrame: activeFolderSourceFrame,
                     onRequestClose: beginCloseFolder,
                     onLaunchApp: launchFolderApp,
@@ -181,6 +175,7 @@ struct OrbitPadRootView: View {
             Text(trashError ?? "")
         }
         .environment(\.layoutDirection, settings.layoutDirection)
+        .environment(\.locale, settings.locale)
         .preferredColorScheme(settings.colorScheme)
     }
 
@@ -248,11 +243,8 @@ struct OrbitPadRootView: View {
                         isFolderMergeCandidate: false,
                         isFolderMergeTarget: false,
                         isOpening: openingFolderItemId == item.id,
-                        animationIndex: index,
-                        overlayPhase: overlayPhase,
                         launchPhase: launchPhase,
                         launchingItemId: launchingItemId,
-                        folderHeroNamespace: folderHeroNamespace,
                         onClick: { handleTap(item) },
                         onOpen: { handleTap(item) },
                         onShowInFinder: { showInFinder(item) },
@@ -276,7 +268,7 @@ struct OrbitPadRootView: View {
         let baseOffset = -CGFloat(viewModel.currentPage) * stableWidth
         let total = baseOffset + dragOffset
 
-        return AnyView(ZStack {
+        return ZStack {
             HStack(spacing: 0) {
                 ForEach(Array(viewModel.pages.enumerated()), id: \.element.id) { index, page in
                     if shouldRenderPage(index) {
@@ -284,14 +276,13 @@ struct OrbitPadRootView: View {
                             dragSession: gridDragSession,
                             page: page,
                             geometry: viewModel.geometry,
+                            language: settings.effectiveLanguage,
                             isEditing: viewModel.isEditing,
                             selection: viewModel.selection,
                             section: index,
                             openingItemId: openingFolderItemId,
-                            overlayPhase: overlayPhase,
                             launchPhase: launchPhase,
                             launchingItemId: launchingItemId,
-                            folderHeroNamespace: folderHeroNamespace,
                             onItemTap: { handleTap($0) },
                             onItemOpen: { handleTap($0) },
                             onItemShowInFinder: showInFinder,
@@ -319,6 +310,7 @@ struct OrbitPadRootView: View {
                             onItemDragDrop: handleGridDrop,
                             onPageDragDrop: handleGridPageDrop
                         )
+                        .equatable()
                         .frame(width: stableWidth)
                         .allowsHitTesting(!isPaging && index == viewModel.currentPage)
                     } else {
@@ -398,7 +390,6 @@ struct OrbitPadRootView: View {
             .onReceive(NotificationCenter.default.publisher(for: .orbitPadPageRight)) { _ in
                 snap(to: min(viewModel.pages.count - 1, viewModel.currentPage + 1), width: width)
             }
-        )
     }
 
     // MARK: - Helpers
@@ -410,11 +401,6 @@ struct OrbitPadRootView: View {
         return abs(index - viewModel.currentPage) <= 1
     }
 
-    private func pageRenderSet(from source: Int, to destination: Int) -> Set<Int> {
-        let last = max(0, viewModel.pages.count - 1)
-        return Set([source, destination].filter { $0 >= 0 && $0 <= last })
-    }
-
     private func interactivePageRenderSet(around page: Int) -> Set<Int> {
         let last = max(0, viewModel.pages.count - 1)
         return Set((page - 1...page + 1).filter { $0 >= 0 && $0 <= last })
@@ -424,6 +410,9 @@ struct OrbitPadRootView: View {
         guard !isPaging else { return }
         isPaging = true
         activePageRenderSet = interactivePageRenderSet(around: viewModel.currentPage)
+        IconCache.shared.preloadAsync(
+            items: viewModel.pageItems(around: viewModel.currentPage)
+        )
     }
 
     private func rubberBandedOffset(_ offset: CGFloat) -> CGFloat {
@@ -443,18 +432,21 @@ struct OrbitPadRootView: View {
               abs(delta) > 0.05 else { return }
 
         beginPagingIfNeeded()
-        horizontalScrollAccumulator += delta
+        pagerInteraction.horizontalScrollAccumulator += delta
         let maxOffset = max(width, 180)
-        horizontalScrollAccumulator = min(max(horizontalScrollAccumulator, -maxOffset), maxOffset)
+        pagerInteraction.horizontalScrollAccumulator = min(
+            max(pagerInteraction.horizontalScrollAccumulator, -maxOffset),
+            maxOffset
+        )
 
         withTransaction(Transaction(animation: nil)) {
-            dragOffset = rubberBandedOffset(horizontalScrollAccumulator)
+            dragOffset = rubberBandedOffset(pagerInteraction.horizontalScrollAccumulator)
         }
     }
 
     private func finishHorizontalScroll(width: CGFloat, releaseDelta: CGFloat) {
-        let offset = horizontalScrollAccumulator
-        horizontalScrollAccumulator = 0
+        let offset = pagerInteraction.horizontalScrollAccumulator
+        pagerInteraction.horizontalScrollAccumulator = 0
         let threshold = width * 0.3
         // Precise trackpads and Magic Mouse report a small point delta per
         // sample. A fast flick is represented by its peak sample, not by the
@@ -547,9 +539,10 @@ struct OrbitPadRootView: View {
         let targetOffset = -CGFloat(destination - source) * width
         let selectedAnimation = animation ?? pageSnapAnimation
         isPaging = true
-        activePageRenderSet = destination == source
-            ? interactivePageRenderSet(around: source)
-            : pageRenderSet(from: source, to: destination)
+        if activePageRenderSet == nil {
+            activePageRenderSet = interactivePageRenderSet(around: source)
+        }
+        IconCache.shared.preloadAsync(items: viewModel.pageItems(around: destination))
 
         withAnimation(selectedAnimation) {
             dragOffset = targetOffset
@@ -558,8 +551,8 @@ struct OrbitPadRootView: View {
     }
 
     private func schedulePagingReset(source: Int, destination: Int, duration: TimeInterval) {
-        pagingResetTask?.cancel()
-        pagingResetTask = Task {
+        pagerInteraction.pagingResetTask?.cancel()
+        pagerInteraction.pagingResetTask = Task {
             try? await Task.sleep(nanoseconds: UInt64((duration + 0.02) * 1_000_000_000))
             guard !Task.isCancelled else { return }
             await MainActor.run {
@@ -567,7 +560,6 @@ struct OrbitPadRootView: View {
                     if viewModel.currentPage == source {
                         viewModel.selectPage(destination)
                     }
-                    scrollPageID = destination
                     dragOffset = 0
                 }
                 isPaging = false
@@ -891,8 +883,8 @@ struct OrbitPadRootView: View {
         isPaging = false
         activePageRenderSet = nil
         dragOffset = 0
-        horizontalScrollAccumulator = 0
-        pagingResetTask?.cancel()
+        pagerInteraction.horizontalScrollAccumulator = 0
+        pagerInteraction.pagingResetTask?.cancel()
         postMenuBarOverlayAlpha(LaunchpadBackdrop.baseVeilAlpha, duration: 0)
     }
 
@@ -908,8 +900,8 @@ struct OrbitPadRootView: View {
         isPaging = false
         activePageRenderSet = nil
         dragOffset = 0
-        horizontalScrollAccumulator = 0
-        pagingResetTask?.cancel()
+        pagerInteraction.horizontalScrollAccumulator = 0
+        pagerInteraction.pagingResetTask?.cancel()
     }
 
     private func updateMenuBarOverlayDim() {
@@ -1108,6 +1100,15 @@ private struct GridEdgePagingDropDelegate: DropDelegate {
             pageCount: pageCount,
             action: onRequestPage
         )
+    }
+}
+
+private final class PagerInteractionState {
+    var horizontalScrollAccumulator: CGFloat = 0
+    var pagingResetTask: Task<Void, Never>?
+
+    deinit {
+        pagingResetTask?.cancel()
     }
 }
 

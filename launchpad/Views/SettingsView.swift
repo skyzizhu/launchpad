@@ -18,15 +18,18 @@ struct SettingsView: View {
                 Section {
                     Picker(settings.text(.theme), selection: $settings.theme) {
                         ForEach(AppSettings.Theme.allCases) { theme in
-                            Text(settings.title(for: theme)).tag(theme)
+                            Label(settings.title(for: theme), systemImage: theme.systemImage)
+                                .tag(theme)
                         }
                     }
+                    .pickerStyle(.segmented)
 
                     Picker(settings.text(.language), selection: $settings.language) {
                         ForEach(AppSettings.Language.allCases) { language in
-                            Text(language.title).tag(language)
+                            Text(settings.title(for: language)).tag(language)
                         }
                     }
+                    .pickerStyle(.menu)
 
                     Toggle(settings.text(.launchAtLogin), isOn: $settings.launchAtLogin)
                 }
@@ -76,6 +79,7 @@ struct SettingsView: View {
         .padding(28)
         .frame(width: 520, height: 570)
         .environment(\.layoutDirection, settings.layoutDirection)
+        .environment(\.locale, settings.locale)
         .preferredColorScheme(settings.colorScheme)
         .onAppear {
             settings.refreshGlobalShortcutPermissions(rebuildEventTap: true)

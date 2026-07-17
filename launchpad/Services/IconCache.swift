@@ -18,6 +18,12 @@ final class IconCache: ObservableObject {
 
     private var appIcons: [String: NSImage] = [:]        // bundleURL.path -> icon
     private var folderIcons: [UUID: NSImage] = [:]       // folder.id -> composed icon
+    private var queuedPaths: [String] = []
+    private var queuedPathSet: Set<String> = []
+    private var loadingPaths: Set<String> = []
+    private var loadStartScheduled = false
+    private var loadGeneration = 0
+    private var publishTask: Task<Void, Never>?
     private let log = Logger(subsystem: "com.iashes.orbitpad", category: "IconCache")
 
     /// Render size for every returned icon.
@@ -29,16 +35,8 @@ final class IconCache: ObservableObject {
     func appIcon(for app: AppItem) -> NSImage {
         let key = app.bundleURL.path
         if let cached = appIcons[key] { return cached }
-        let placeholder = emptyIcon()
-        appIcons[key] = placeholder
-        let url = app.bundleURL
-        let size = renderSize
-        Task.detached(priority: .userInitiated) { [url, size] in
-            let image = NSWorkspace.shared.icon(forFile: url.path)
-            image.size = size
-            await IconCache.shared.store(image, for: url.path)
-        }
-        return placeholder
+        enqueue(paths: [key])
+        return emptyIcon
     }
 
     /// Return a folder icon composed from up to 9 child icons.
@@ -52,9 +50,10 @@ final class IconCache: ObservableObject {
         return composed
     }
 
-    /// Synchronous small icon used by folder previews and Hero source views.
+    /// Cached small icon used by folder previews and Hero source views.
+    /// A miss is queued instead of blocking SwiftUI layout on NSWorkspace I/O.
     func previewIcon(for app: AppItem) -> NSImage {
-        immediateAppIcon(for: app)
+        appIcon(for: app)
     }
 
     /// Load a small group of app icons immediately before a folder is opened.
@@ -70,7 +69,7 @@ final class IconCache: ObservableObject {
             appIcons[key] = image
             changed = true
         }
-        if changed { objectWillChange.send() }
+        if changed { schedulePublish() }
     }
 
     /// Warm the icons that are about to appear on a page. This keeps the first
@@ -97,41 +96,38 @@ final class IconCache: ObservableObject {
             case .app(let app):
                 paths.append(app.bundleURL.path)
             case .folder(let folder):
-                paths.append(contentsOf: folder.children.prefix(9).map { $0.bundleURL.path })
+                // Warm the complete folder while its page is idle. The Hero
+                // transition can then start without synchronous NSWorkspace
+                // icon reads or cache publications in its first frames.
+                paths.append(contentsOf: folder.children.map { $0.bundleURL.path })
             }
         }
+        enqueue(paths: paths)
+    }
 
-        let missingPaths = Array(Set(paths)).filter { appIcons[$0] == nil }
-        guard !missingPaths.isEmpty else { return }
-        let size = renderSize
-
-        Task.detached(priority: .utility) { [missingPaths, size] in
-            let loaded = missingPaths.map { path -> (String, NSImage) in
-                let image = NSWorkspace.shared.icon(forFile: path)
-                image.size = size
-                return (path, image)
-            }
-            await IconCache.shared.storeLoadedIcons(loaded)
-        }
+    /// Warm one folder without blocking the click that starts its transition.
+    func preloadAsync(apps: some Collection<AppItem>) {
+        enqueue(paths: apps.map { $0.bundleURL.path })
     }
 
     /// Invalidate a single folder's composed icon (call after its contents change).
     func invalidate(folderId: UUID) {
         folderIcons.removeValue(forKey: folderId)
-        objectWillChange.send()
+        schedulePublish()
     }
 
     /// Drop everything (used when the screen changes density and we want fresh renders).
     func clear() {
         appIcons.removeAll()
         folderIcons.removeAll()
-        objectWillChange.send()
+        queuedPaths.removeAll()
+        queuedPathSet.removeAll()
+        loadingPaths.removeAll()
+        loadGeneration += 1
+        schedulePublish()
     }
 
-    private func emptyIcon() -> NSImage {
-        let image = NSImage(size: renderSize)
-        return image
-    }
+    private lazy var emptyIcon = NSImage(size: renderSize)
 
     private func immediateAppIcon(for app: AppItem) -> NSImage {
         let key = app.bundleURL.path
@@ -142,18 +138,63 @@ final class IconCache: ObservableObject {
         return image
     }
 
-    private func store(_ image: NSImage, for key: String) {
-        appIcons[key] = image
-        folderIcons.removeAll()
-        objectWillChange.send()
+    private func enqueue(paths: some Sequence<String>) {
+        for path in paths where appIcons[path] == nil && !loadingPaths.contains(path) {
+            guard queuedPathSet.insert(path).inserted else { continue }
+            queuedPaths.append(path)
+        }
+        guard !queuedPaths.isEmpty, !loadStartScheduled else { return }
+        loadStartScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.startQueuedLoads()
+        }
     }
 
-    private func storeLoadedIcons(_ loaded: [(String, NSImage)]) {
-        guard !loaded.isEmpty else { return }
+    private func startQueuedLoads() {
+        loadStartScheduled = false
+        let paths = queuedPaths.filter { appIcons[$0] == nil && !loadingPaths.contains($0) }
+        queuedPaths.removeAll(keepingCapacity: true)
+        queuedPathSet.removeAll(keepingCapacity: true)
+        guard !paths.isEmpty else { return }
+
+        loadingPaths.formUnion(paths)
+        let generation = loadGeneration
+        let size = renderSize
+        Task.detached(priority: .userInitiated) { [paths, size, generation] in
+            let batchSize = 12
+            var batch: [(String, NSImage)] = []
+            batch.reserveCapacity(batchSize)
+
+            for path in paths {
+                let image = NSWorkspace.shared.icon(forFile: path)
+                image.size = size
+                batch.append((path, image))
+                if batch.count == batchSize {
+                    await IconCache.shared.storeLoadedIcons(batch, generation: generation)
+                    batch.removeAll(keepingCapacity: true)
+                }
+            }
+            if !batch.isEmpty {
+                await IconCache.shared.storeLoadedIcons(batch, generation: generation)
+            }
+        }
+    }
+
+    private func storeLoadedIcons(_ loaded: [(String, NSImage)], generation: Int) {
+        guard generation == loadGeneration, !loaded.isEmpty else { return }
         for (key, image) in loaded {
             appIcons[key] = image
+            loadingPaths.remove(key)
         }
-        folderIcons.removeAll()
-        objectWillChange.send()
+        schedulePublish()
+    }
+
+    private func schedulePublish() {
+        publishTask?.cancel()
+        publishTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000)
+            guard !Task.isCancelled else { return }
+            self?.objectWillChange.send()
+        }
     }
 }

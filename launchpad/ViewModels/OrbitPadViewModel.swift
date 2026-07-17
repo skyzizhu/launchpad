@@ -256,22 +256,6 @@ final class OrbitPadViewModel: ObservableObject {
         }
     }
 
-    /// Append near a preferred page, then fall back to the next page with room.
-    private func append(app item: GridItem, startingAt preferredPage: Int) {
-        guard !pages.isEmpty else {
-            pages = [Page(items: [item])]
-            return
-        }
-
-        let cap = max(1, geometry.capacity)
-        let start = min(max(0, preferredPage), pages.count - 1)
-        if let destination = (start..<pages.count).first(where: { pages[$0].items.count < cap }) {
-            pages[destination].items.append(item)
-        } else {
-            pages.append(Page(items: [item]))
-        }
-    }
-
     /// Persist current state debounced.
     private func commitLayout() {
         layout.pages = pages
@@ -286,6 +270,23 @@ final class OrbitPadViewModel: ObservableObject {
 
     var visibleItems: [GridItem] {
         searchQuery.isEmpty ? (pages[safe: currentPage]?.items ?? []) : searchResults
+    }
+
+    /// Items worth warming for a page transition, ordered with the selected
+    /// page first so its artwork becomes available before its neighbors.
+    func pageItems(around page: Int, radius: Int = 1) -> [GridItem] {
+        guard !pages.isEmpty else { return [] }
+        let center = min(max(0, page), pages.count - 1)
+        var indices = [center]
+        if radius > 0 {
+            for distance in 1...radius {
+                let previous = center - distance
+                let next = center + distance
+                if pages.indices.contains(previous) { indices.append(previous) }
+                if pages.indices.contains(next) { indices.append(next) }
+            }
+        }
+        return indices.flatMap { pages[$0].items }
     }
 
     var selectedItem: GridItem? {
@@ -420,50 +421,83 @@ final class OrbitPadViewModel: ObservableObject {
         dragReorderTargetId = nil
     }
 
-    /// Move the dragged item around the live grid without persisting. Repeated
-    /// updates for the same target are ignored to keep slot animations stable.
+    /// Move the dragged item around the live grid without persisting. Every
+    /// preview is derived from the drag-start baseline, preventing accumulated
+    /// hover updates from drifting or later snapping back to an older order.
     func previewReorder(droppedId: String, targetId: String) {
-        guard dragReorderBaseline != nil,
+        guard let baseline = dragReorderBaseline,
               dragReorderItemId == droppedId,
               dragReorderTargetId != targetId,
-              moveItemInMemory(droppedId: droppedId, targetId: targetId) else { return }
+              let preview = GridLayoutEditor.reordered(
+                pages: baseline,
+                droppedId: droppedId,
+                targetId: targetId
+              ) else { return }
+        pages = preview
         dragReorderTargetId = targetId
     }
 
     /// Commit the last preview, applying one final move if the pointer was
     /// released over a target that did not yet produce a preview.
-    func completeReorder(droppedId: String, targetId: String) {
-        if dragReorderTargetId != targetId {
-            _ = moveItemInMemory(droppedId: droppedId, targetId: targetId)
-        }
-        clearReorderTransaction()
-        trimEmptyPages()
-        commitLayout()
-    }
-
-    /// Commit a drag over an unused slot by appending the item to that page.
-    /// The page must still have capacity when the pointer is released.
     @discardableResult
-    func completeMoveToPage(droppedId: String, destinationPage: Int) -> Bool {
-        guard let source = locate(droppedId),
-              pages.indices.contains(destinationPage) else { return false }
-
-        let destinationCountAfterRemoval = pages[destinationPage].items.count
-            - (source.page == destinationPage ? 1 : 0)
-        guard destinationCountAfterRemoval < max(1, geometry.capacity) else { return false }
-
-        let moving = pages[source.page].items.remove(at: source.slot)
-        pages[destinationPage].items.append(moving)
+    func completeReorder(droppedId: String, targetId: String) -> Bool {
+        let baseline = transactionBaseline(for: droppedId)
+        guard let committed = GridLayoutEditor.reordered(
+            pages: baseline,
+            droppedId: droppedId,
+            targetId: targetId
+        ) else {
+            restoreAndClearReorderTransaction(fallback: baseline)
+            return false
+        }
+        pages = committed
         clearReorderTransaction()
         trimEmptyPages()
         commitLayout()
         return true
     }
 
-    /// Commit a folder drop against the current preview ordering.
-    func completeFolderDrop(droppedId: String, targetId: String) {
+    /// Commit a drag over an unused slot by appending the item to that page.
+    /// The page must still have capacity when the pointer is released.
+    @discardableResult
+    func completeMoveToPage(droppedId: String, destinationPage: Int) -> Bool {
+        let baseline = transactionBaseline(for: droppedId)
+        guard let committed = GridLayoutEditor.movedToPage(
+            pages: baseline,
+            droppedId: droppedId,
+            destinationPage: destinationPage,
+            capacity: geometry.capacity
+        ) else {
+            restoreAndClearReorderTransaction(fallback: baseline)
+            return false
+        }
+        pages = committed
         clearReorderTransaction()
-        dropOnItem(droppedId: droppedId, targetId: targetId)
+        trimEmptyPages()
+        commitLayout()
+        return true
+    }
+
+    /// Commit a folder drop against the drag-start layout. Reorder previews may
+    /// have moved both views, but they must not change the merge result.
+    @discardableResult
+    func completeFolderDrop(droppedId: String, targetId: String) -> Bool {
+        let baseline = transactionBaseline(for: droppedId)
+        guard let result = GridLayoutEditor.mergedApp(
+            pages: baseline,
+            droppedId: droppedId,
+            targetId: targetId,
+            folderName: AppSettings.currentText(.folderPlaceholder)
+        ) else {
+            restoreAndClearReorderTransaction(fallback: baseline)
+            return false
+        }
+        pages = result.pages
+        clearReorderTransaction()
+        IconCache.shared.invalidate(folderId: result.folderId)
+        trimEmptyPages()
+        commitLayout()
+        return true
     }
 
     /// Restore the exact layout from drag start when a drag ends outside a
@@ -493,23 +527,24 @@ final class OrbitPadViewModel: ObservableObject {
 
     /// Move a dragged item to the target item's slot and persist the user's order.
     func moveItem(droppedId: String, targetId: String) {
-        guard moveItemInMemory(droppedId: droppedId, targetId: targetId) else { return }
+        guard let committed = GridLayoutEditor.reordered(
+            pages: pages,
+            droppedId: droppedId,
+            targetId: targetId
+        ) else { return }
+        pages = committed
         trimEmptyPages()
         commitLayout()
     }
 
-    @discardableResult
-    private func moveItemInMemory(droppedId: String, targetId: String) -> Bool {
-        guard let sourceLoc = locate(droppedId), let targetLoc = locate(targetId) else { return false }
-        guard sourceLoc != targetLoc else { return false }
+    private func transactionBaseline(for itemId: String) -> [Page] {
+        guard dragReorderItemId == itemId, let dragReorderBaseline else { return pages }
+        return dragReorderBaseline
+    }
 
-        let moving = pages[sourceLoc.page].items.remove(at: sourceLoc.slot)
-        // Keep the target's original slot. When the source was before the
-        // target, removal shifts the target left; inserting at the original
-        // index places the moving item after it instead of producing no-op.
-        let boundedSlot = min(targetLoc.slot, pages[targetLoc.page].items.count)
-        pages[targetLoc.page].items.insert(moving, at: boundedSlot)
-        return true
+    private func restoreAndClearReorderTransaction(fallback: [Page]) {
+        pages = dragReorderBaseline ?? fallback
+        clearReorderTransaction()
     }
 
     private func clearReorderTransaction() {
@@ -521,81 +556,18 @@ final class OrbitPadViewModel: ObservableObject {
     /// Move an item out of a folder, preferring the page the folder was opened from.
     @discardableResult
     func ejectFromFolder(folderId: UUID, childId: String, destinationPage: Int) -> Bool {
-        for fpageIndex in pages.indices {
-            for slotIndex in pages[fpageIndex].items.indices {
-                if case .folder(var folder) = pages[fpageIndex].items[slotIndex], folder.id == folderId {
-                    if let idx = folder.children.firstIndex(where: { $0.id == childId }) {
-                        let ejected = folder.children.remove(at: idx)
-                        if folder.children.isEmpty {
-                            pages[fpageIndex].items.remove(at: slotIndex)
-                        } else if folder.children.count == 1, let only = folder.children.first {
-                            // Dissolve a folder that no longer groups multiple apps.
-                            pages[fpageIndex].items[slotIndex] = .app(only)
-                        } else {
-                            pages[fpageIndex].items[slotIndex] = .folder(folder)
-                        }
-                        append(app: .app(ejected), startingAt: destinationPage)
-                        IconCache.shared.invalidate(folderId: folderId)
-                        commitLayout()
-                        return true
-                    }
-                }
-            }
-        }
-        return false
-    }
-
-    /// Drop `droppedId` onto `targetId` to create or merge into a folder.
-    func dropOnItem(droppedId: String, targetId: String) {
-        // Locate both source and target across pages.
-        guard let sourceLoc = locate(droppedId), let targetLoc = locate(targetId) else { return }
-        guard sourceLoc != targetLoc else { return }
-
-        let sourceItem = pages[sourceLoc.page].items[sourceLoc.slot]
-        var targetItem = pages[targetLoc.page].items[targetLoc.slot]
-
-        // Remove source first.
-        pages[sourceLoc.page].items.remove(at: sourceLoc.slot)
-
-        // If source was on the same page and before target, target slot shifted left.
-        var adjustedTargetSlot = targetLoc.slot
-        if sourceLoc.page == targetLoc.page, sourceLoc.slot < targetLoc.slot {
-            adjustedTargetSlot -= 1
-        }
-        targetItem = pages[targetLoc.page].items[adjustedTargetSlot]
-
-        let movedApp: AppItem
-        switch sourceItem {
-        case .app(let app): movedApp = app
-        case .folder:
-            // Don't support folder-into-folder; restore.
-            pages[sourceLoc.page].items.insert(sourceItem, at: sourceLoc.slot)
-            return
-        }
-
-        switch targetItem {
-        case .app(let host):
-            // Create new folder.
-            let folder = FolderItem(name: AppSettings.currentText(.folderPlaceholder), children: [host, movedApp])
-            pages[targetLoc.page].items[adjustedTargetSlot] = .folder(folder)
-        case .folder(var folder):
-            guard !folder.isFull else {
-                // Restore source on full folder.
-                pages[sourceLoc.page].items.insert(sourceItem, at: sourceLoc.slot)
-                return
-            }
-            folder.children.append(movedApp)
-            pages[targetLoc.page].items[adjustedTargetSlot] = .folder(folder)
-        }
-
-        if case .folder(let target) = targetItem {
-            IconCache.shared.invalidate(folderId: target.id)
-        }
-        // Drop empty pages.
-        while pages.count > 1, pages.last?.items.isEmpty == true {
-            pages.removeLast()
-        }
+        guard let result = GridLayoutEditor.ejectedApp(
+            pages: pages,
+            folderId: folderId,
+            childId: childId,
+            destinationPage: destinationPage,
+            capacity: geometry.capacity
+        ) else { return false }
+        pages = result.pages
+        IconCache.shared.invalidate(folderId: result.folderId)
+        trimEmptyPages()
         commitLayout()
+        return true
     }
 
     private struct Location: Equatable { let page: Int; let slot: Int }
@@ -612,7 +584,7 @@ final class OrbitPadViewModel: ObservableObject {
     // MARK: - Folder operations
 
     func openFolderItem(_ folder: FolderItem) {
-        IconCache.shared.preload(apps: folder.children)
+        IconCache.shared.preloadAsync(apps: folder.children)
         openFolder = folder
     }
 

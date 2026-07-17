@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingPresentAfterBootstrap = false
     private var hasPresentedPanel = false
     private var settingsCancellable: AnyCancellable?
+    private var settingsRefreshScheduled = false
     private let menuBarCoverOverlap: CGFloat = 8
 
     /// Diagnostic logger: writes to ~/Library/Logs/OrbitPad.log AND stderr, so
@@ -170,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if event.type == .rightMouseUp {
             showStatusMenu(from: sender)
         } else {
+            hideStatusMenu()
             presentPanel()
         }
     }
@@ -187,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let screenFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
         var origin = NSPoint(
             x: buttonFrame.midX - size.width / 2,
-            y: buttonFrame.minY - size.height - 8
+            y: buttonFrame.minY - size.height - 1
         )
         origin.x = min(max(origin.x, screenFrame.minX + 8), screenFrame.maxX - size.width - 8)
         origin.y = max(origin.y, screenFrame.minY + 8)
@@ -201,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
+        window.appearance = settings.theme.appearance
         window.level = .popUpMenu
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         window.isReleasedWhenClosed = false
@@ -271,6 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             rootView: SettingsView(settings: settings)
                 .environmentObject(settings)
                 .environment(\.layoutDirection, settings.layoutDirection)
+                .environment(\.locale, settings.locale)
                 .preferredColorScheme(settings.colorScheme)
         )
 
@@ -290,6 +294,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func presentPanel() {
+        // A click on our own status item is not observed by the global dismiss
+        // monitor, so always retire the context menu before revealing the panel.
+        hideStatusMenu()
         guard isBootstrapped else {
             pendingPresentAfterBootstrap = true
             return
@@ -305,7 +312,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         viewModel.updateGeometry(for: screen)
-        IconCache.shared.preloadAsync(items: viewModel.visibleItems)
+        IconCache.shared.preloadAsync(
+            items: viewModel.pageItems(around: viewModel.currentPage)
+        )
         prepareHostView(for: screen)
         NotificationCenter.default.post(name: .orbitPadWillPresentPanel, object: nil)
 
@@ -337,6 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             rootView: OrbitPadRootView(viewModel: viewModel)
                 .environmentObject(settings)
                 .environment(\.layoutDirection, settings.layoutDirection)
+                .environment(\.locale, settings.locale)
                 .preferredColorScheme(settings.colorScheme)
         )
         host.frame = NSRect(origin: .zero, size: size)
@@ -595,17 +605,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func installSettingsObservation() {
-        settingsCancellable = settings.objectWillChange.sink { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.refreshLocalizedChrome()
+        settingsCancellable = settings.$theme
+            .combineLatest(settings.$language, settings.$systemLanguage)
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _, _, _ in
+                self?.scheduleLocalizedChromeRefresh()
             }
+    }
+
+    private func scheduleLocalizedChromeRefresh() {
+        guard !settingsRefreshScheduled else { return }
+        settingsRefreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.settingsRefreshScheduled = false
+            self.refreshLocalizedChrome()
         }
     }
 
     private func refreshLocalizedChrome() {
         settingsWindow?.title = settings.text(.settingsTitle)
-        settingsWindow?.appearance = settings.theme.appearance
-        settings.applyTheme()
+        let appearance = settings.theme.appearance
+        settingsWindow?.appearance = appearance
+        statusMenuWindow?.appearance = appearance
+        panel.appearance = appearance
+        menuBarCoverWindow?.appearance = appearance
     }
 
     private func installApplicationDirectoryMonitor() {

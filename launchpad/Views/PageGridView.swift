@@ -10,18 +10,18 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct PageGridView: View {
+struct PageGridView: View, Equatable {
     @ObservedObject var dragSession: GridDragSession
+    @EnvironmentObject private var settings: AppSettings
     let page: Page
     let geometry: GridGeometry
+    let language: AppSettings.Language
     let isEditing: Bool
     let selection: IndexPath?
     let section: Int
     let openingItemId: String?
-    let overlayPhase: LaunchpadOverlayPhase
     let launchPhase: LaunchpadIconLaunchPhase
     let launchingItemId: String?
-    let folderHeroNamespace: Namespace.ID
     var onItemTap: (GridItem) -> Void
     var onItemOpen: (GridItem) -> Void
     var onItemShowInFinder: (GridItem) -> Void
@@ -38,6 +38,19 @@ struct PageGridView: View {
     var onItemDragDrop: (String, GridItem, GridDropAction) -> Void
     /// Called when an item is released over an unused slot on this page.
     var onPageDragDrop: (String, Int) -> Void
+
+    static func == (lhs: PageGridView, rhs: PageGridView) -> Bool {
+        lhs.dragSession === rhs.dragSession
+            && lhs.page == rhs.page
+            && lhs.geometry == rhs.geometry
+            && lhs.language == rhs.language
+            && lhs.isEditing == rhs.isEditing
+            && lhs.selection == rhs.selection
+            && lhs.section == rhs.section
+            && lhs.openingItemId == rhs.openingItemId
+            && lhs.launchPhase == rhs.launchPhase
+            && lhs.launchingItemId == rhs.launchingItemId
+    }
 
     var body: some View {
         let columns: [SwiftUI.GridItem] = Array(
@@ -63,11 +76,8 @@ struct PageGridView: View {
                     isFolderMergeCandidate: dragSession.phase == .armingFolder(item.id),
                     isFolderMergeTarget: dragSession.mergeTargetId == item.id,
                     isOpening: openingItemId == item.id,
-                    animationIndex: index,
-                    overlayPhase: overlayPhase,
                     launchPhase: launchPhase,
                     launchingItemId: launchingItemId,
-                    folderHeroNamespace: folderHeroNamespace,
                     onClick: { onItemTap(item) },
                     onOpen: { onItemOpen(item) },
                     onShowInFinder: { onItemShowInFinder(item) },
@@ -107,7 +117,9 @@ struct PageGridView: View {
                     )
                 )
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel("Item \(index + 1) of page \(section + 1)")
+                .accessibilityLabel(
+                    settings.format(.gridItemAccessibility, index + 1, section + 1)
+                )
             }
 
             if page.items.count < geometry.capacity {
@@ -190,6 +202,10 @@ private struct EmptyPageSlotDropDelegate: DropDelegate {
         return DropProposal(operation: .move)
     }
 
+    func dropExited(info: DropInfo) {
+        dragSession.exitedBlankPage(pageIndex)
+    }
+
     func performDrop(info: DropInfo) -> Bool {
         guard let draggedItemId = dragSession.resolvePageDrop(on: pageIndex) else {
             if dragSession.commitLastValidDropIfPossible() {
@@ -239,6 +255,10 @@ enum GridDragConfiguration {
     /// The merge target is intentionally smaller than the app icon. The rest
     /// of the cell remains available for ordinary reordering.
     static let mergeZoneScale: CGFloat = 0.72
+    /// SwiftUI may briefly report `dropExited` when a live reorder moves the
+    /// destination view. Keep a tiny grace period for that framework quirk,
+    /// but never retain a stale drop target for the rest of the drag.
+    static let targetExitGrace: TimeInterval = 0.10
     static var reorderAnimation: Animation {
         .interactiveSpring(response: 0.30, dampingFraction: 0.92, blendDuration: 0.12)
     }
@@ -336,6 +356,7 @@ final class GridDragSession: ObservableObject {
     private var sourcePageIndex: Int?
     private var lastValidPageIndex: Int?
     private var mergeWorkItem: DispatchWorkItem?
+    private var targetExitWorkItem: DispatchWorkItem?
     private var mouseUpMonitor: Any?
     private var cancellationHandler: (() -> Void)?
     private var fallbackDropHandler: ((String, GridItem, GridDropAction) -> Void)?
@@ -350,6 +371,7 @@ final class GridDragSession: ObservableObject {
     ) {
         if isDragging, draggedItemId == item.id { return }
         cancelMergePreview()
+        cancelTargetExitExpiry()
         draggedItemId = item.id
         draggedItemIsApp = item.app != nil
         sourcePageIndex = sourcePage
@@ -366,6 +388,7 @@ final class GridDragSession: ObservableObject {
 
     func entered(_ target: GridItem) {
         guard target.id != draggedItemId else { return }
+        cancelTargetExitExpiry()
         if hoveredTargetId != target.id {
             hoveredTargetId = target.id
         }
@@ -377,6 +400,7 @@ final class GridDragSession: ObservableObject {
 
     func updated(_ target: GridItem, location: CGPoint, mergeZone: CGRect) -> String? {
         guard let draggedItemId, target.id != draggedItemId else { return nil }
+        cancelTargetExitExpiry()
         if hoveredTargetId != target.id {
             hoveredTargetId = target.id
         }
@@ -430,11 +454,20 @@ final class GridDragSession: ObservableObject {
 
     func enteredBlankPage(_ pageIndex: Int) {
         guard canDrop(onBlankPage: pageIndex) else { return }
+        cancelTargetExitExpiry()
         cancelMergePreview()
         hoveredTargetId = nil
         lastValidTarget = nil
         lastValidPageIndex = pageIndex
         setPhase(.reordering)
+    }
+
+    func exitedBlankPage(_ pageIndex: Int) {
+        guard lastValidPageIndex == pageIndex else { return }
+        scheduleTargetExitExpiry {
+            guard self.lastValidPageIndex == pageIndex else { return }
+            self.lastValidPageIndex = nil
+        }
     }
 
     func resolvePageDrop(on pageIndex: Int) -> String? {
@@ -445,6 +478,7 @@ final class GridDragSession: ObservableObject {
 
     func prepareForPageTransition() {
         cancelMergePreview()
+        cancelTargetExitExpiry()
         hoveredTargetId = nil
         lastValidTarget = nil
         lastValidPageIndex = nil
@@ -457,7 +491,10 @@ final class GridDragSession: ObservableObject {
         mergeZone: CGRect
     ) -> (itemId: String, action: GridDropAction)? {
         guard let draggedItemId,
-              draggedItemId != target.id else { return nil }
+              draggedItemId != target.id,
+              hoveredTargetId == target.id || lastValidTarget?.id == target.id else {
+            return nil
+        }
 
         let action = GridDropPolicy.action(
             draggedItemIsApp: draggedItemIsApp,
@@ -474,11 +511,17 @@ final class GridDragSession: ObservableObject {
         cancelMergePreview()
         hoveredTargetId = nil
         setPhase(.reordering)
+        scheduleTargetExitExpiry {
+            guard self.hoveredTargetId == nil,
+                  self.lastValidTarget?.id == target.id else { return }
+            self.lastValidTarget = nil
+        }
     }
 
     func finish(committed: Bool = false) {
         let cancellation = committed ? nil : cancellationHandler
         cancelMergePreview()
+        cancelTargetExitExpiry()
         draggedItemId = nil
         draggedItemIsApp = false
         sourcePageIndex = nil
@@ -514,6 +557,21 @@ final class GridDragSession: ObservableObject {
     private func setPhase(_ next: GridDragPhase) {
         guard phase != next else { return }
         phase = next
+    }
+
+    private func scheduleTargetExitExpiry(_ action: @escaping () -> Void) {
+        cancelTargetExitExpiry()
+        let workItem = DispatchWorkItem(block: action)
+        targetExitWorkItem = workItem
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + GridDragConfiguration.targetExitGrace,
+            execute: workItem
+        )
+    }
+
+    private func cancelTargetExitExpiry() {
+        targetExitWorkItem?.cancel()
+        targetExitWorkItem = nil
     }
 
     private func installMouseUpMonitor() {
