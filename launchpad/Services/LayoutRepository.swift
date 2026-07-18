@@ -46,4 +46,18 @@ actor LayoutRepository {
             }
         }
     }
+
+    /// Persist immediately for explicit user operations such as import/reset.
+    func saveImmediately(_ state: LayoutState) throws {
+        pendingSave?.cancel()
+        pendingSave = nil
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(state)
+        try data.write(to: fileURL, options: .atomic)
+    }
+
+    func location() -> URL {
+        fileURL
+    }
 }

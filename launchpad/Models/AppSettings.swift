@@ -13,6 +13,13 @@ import SwiftUI
 
 @MainActor
 final class AppSettings: ObservableObject {
+    enum LaunchAtLoginState: Equatable {
+        case disabled
+        case enabled
+        case requiresApproval
+        case unavailable
+    }
+
     enum Theme: String, CaseIterable, Identifiable {
         case system
         case light
@@ -110,30 +117,30 @@ final class AppSettings: ObservableObject {
     enum HotkeyPreset: String, CaseIterable, Identifiable {
         case none
         case f4
-        case f5
-        case f6
+        case commandBacktick
         case optionSpace
         case controlSpace
         case commandOptionSpace
+        case custom
 
         var id: String { rawValue }
 
-        var hotkey: Hotkey? {
+        func hotkey(customHotkey: Hotkey?) -> Hotkey? {
             switch self {
             case .none:
                 return nil
             case .f4:
                 return .defaultF4
-            case .f5:
-                return Hotkey(keyCode: 0x60, modifiers: 0)
-            case .f6:
-                return Hotkey(keyCode: 0x61, modifiers: 0)
+            case .commandBacktick:
+                return Hotkey(keyCode: 0x32, modifiers: 0x0100)
             case .optionSpace:
                 return Hotkey(keyCode: 0x31, modifiers: 0x0800)
             case .controlSpace:
                 return Hotkey(keyCode: 0x31, modifiers: 0x1000)
             case .commandOptionSpace:
                 return Hotkey(keyCode: 0x31, modifiers: 0x0100 | 0x0800)
+            case .custom:
+                return customHotkey
             }
         }
 
@@ -141,11 +148,11 @@ final class AppSettings: ObservableObject {
             switch self {
             case .none: return "无"
             case .f4: return "F4"
-            case .f5: return "F5"
-            case .f6: return "F6"
+            case .commandBacktick: return "⌘`"
             case .optionSpace: return "⌥ Space"
             case .controlSpace: return "⌃ Space"
             case .commandOptionSpace: return "⌘⌥ Space"
+            case .custom: return "Custom"
             }
         }
     }
@@ -154,6 +161,13 @@ final class AppSettings: ObservableObject {
         case settings
         case settingsTitle
         case settingsSubtitle
+        case general
+        case appearance
+        case shortcuts
+        case layout
+        case about
+        case window
+        case closeWindow
         case theme
         case themeSystem
         case themeLight
@@ -161,9 +175,22 @@ final class AppSettings: ObservableObject {
         case language
         case languageSystem
         case launchAtLogin
+        case showMenuBarIcon
+        case launchAtLoginEnabled
+        case launchAtLoginRequiresApproval
+        case launchAtLoginUnavailable
+        case openLoginItemsSettings
         case hotkey
         case hotkeyNone
+        case hotkeyCustom
+        case recordShortcut
+        case recordingShortcut
+        case shortcutConflictWarning
+        case shortcutRequirement
+        case shortcutOverrideReady
+        case shortcutOverrideNeedsPermission
         case keyboardAndTrackpad
+        case pageNavigationShortcut
         case inputMonitoring
         case accessibility
         case permissionGranted
@@ -176,11 +203,28 @@ final class AppSettings: ObservableObject {
         case trackpadThreeFingerTap
         case trackpadFourFingerTap
         case trackpadFourFingerPinch
+        case trackpadPinchBehavior
+        case trackpadTapBehavior
         case trackpadReady
         case trackpadUnavailable
         case trackpadPrivateAPIHint
         case gestureConflictHint
+        case systemAppsGestureConflictTitle
+        case systemAppsGestureConflictMessage
+        case trackpadAlternativeHint
         case openTrackpadSettings
+        case layoutDescription
+        case layoutFixedGrid
+        case refreshApplications
+        case resetLayout
+        case resetLayoutTitle
+        case resetLayoutMessage
+        case revealLayoutFile
+        case exportLayout
+        case importLayout
+        case operationComplete
+        case applicationVersion
+        case dataLocation
         case openOrbitPad
         case quit
         case search
@@ -219,17 +263,42 @@ final class AppSettings: ObservableObject {
 
     @Published var launchAtLogin: Bool = false {
         didSet {
-            guard !isApplyingLaunchAtLoginState else { return }
             UserDefaults.standard.set(launchAtLogin, forKey: Self.launchAtLoginKey)
-            applyLaunchAtLogin()
+            DispatchQueue.main.async { [weak self] in
+                self?.applyLaunchAtLogin()
+            }
+        }
+    }
+
+    @Published var showMenuBarIcon: Bool {
+        didSet {
+            UserDefaults.standard.set(showMenuBarIcon, forKey: Self.showMenuBarIconKey)
         }
     }
 
     @Published var hotkeyPreset: HotkeyPreset {
         didSet {
             UserDefaults.standard.set(hotkeyPreset.rawValue, forKey: Self.hotkeyKey)
-            HotkeyService.shared.update(hotkeyPreset.hotkey)
-            refreshGlobalShortcutPermissions()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                HotkeyService.shared.update(self.activeHotkey)
+                if self.hotkeyPreset == .f4 {
+                    self.requestGlobalShortcutPermissionsIfNeeded()
+                } else {
+                    self.refreshGlobalShortcutPermissions()
+                }
+            }
+        }
+    }
+
+    @Published private(set) var customHotkey: Hotkey? {
+        didSet {
+            if let customHotkey,
+               let data = try? JSONEncoder().encode(customHotkey) {
+                UserDefaults.standard.set(data, forKey: Self.customHotkeyKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.customHotkeyKey)
+            }
         }
     }
 
@@ -237,20 +306,32 @@ final class AppSettings: ObservableObject {
         didSet {
             UserDefaults.standard.set(trackpadGesture.rawValue, forKey: Self.trackpadGestureKey)
             TrackpadGestureService.shared.update(trackpadGesture)
+            DispatchQueue.main.async { [weak self] in
+                self?.refreshSystemTrackpadGestureConflict()
+            }
         }
     }
 
     @Published private(set) var inputMonitoringPermission: HotkeyService.PermissionState = .required
     @Published private(set) var accessibilityPermission: HotkeyService.PermissionState = .required
     @Published private(set) var trackpadServiceStatus: TrackpadGestureService.Status = .disabled
+    @Published private(set) var systemAppsPinchGestureEnabled = false
+    @Published private(set) var launchAtLoginState: LaunchAtLoginState = .disabled
+    @Published private(set) var launchAtLoginError: String?
 
     private static let themeKey = "OrbitPad.settings.theme"
     private static let languageKey = "OrbitPad.settings.language"
     private static let launchAtLoginKey = "OrbitPad.settings.launchAtLogin"
+    private static let launchAtLoginDefaultMigrationKey = "OrbitPad.settings.launchAtLoginDefault.v2"
+    private static let showMenuBarIconKey = "OrbitPad.settings.showMenuBarIcon"
     private static let hotkeyKey = "OrbitPad.settings.hotkey"
+    private static let customHotkeyKey = "OrbitPad.settings.customHotkey"
     private static let trackpadGestureKey = "OrbitPad.settings.trackpadGesture"
     static let defaultLanguage: Language = .system
-    private var isApplyingLaunchAtLoginState = false
+    static let defaultLaunchAtLogin = true
+    static let defaultShowMenuBarIcon = true
+    static let defaultHotkeyPreset: HotkeyPreset = .f4
+    static let defaultTrackpadGesture: TrackpadGesturePreset = .disabled
     private var cancellables = Set<AnyCancellable>()
 
     init() {
@@ -269,20 +350,56 @@ final class AppSettings: ObservableObject {
         }
 
         let storedHotkey = UserDefaults.standard.string(forKey: Self.hotkeyKey)
-        hotkeyPreset = storedHotkey.flatMap(HotkeyPreset.init(rawValue:)) ?? .none
+        let resolvedHotkey = storedHotkey.flatMap(HotkeyPreset.init(rawValue:))
+            ?? Self.defaultHotkeyPreset
+        hotkeyPreset = resolvedHotkey
+        if storedHotkey == nil || HotkeyPreset(rawValue: storedHotkey ?? "") == nil {
+            UserDefaults.standard.set(resolvedHotkey.rawValue, forKey: Self.hotkeyKey)
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.customHotkeyKey) {
+            customHotkey = try? JSONDecoder().decode(Hotkey.self, from: data)
+        } else {
+            customHotkey = nil
+        }
 
         let storedTrackpadGesture = UserDefaults.standard.string(forKey: Self.trackpadGestureKey)
-        trackpadGesture = storedTrackpadGesture.flatMap(TrackpadGesturePreset.init(rawValue:)) ?? .disabled
+        trackpadGesture = storedTrackpadGesture.flatMap(TrackpadGesturePreset.init(rawValue:))
+            ?? Self.defaultTrackpadGesture
+        if storedTrackpadGesture == nil {
+            UserDefaults.standard.set(
+                Self.defaultTrackpadGesture.rawValue,
+                forKey: Self.trackpadGestureKey
+            )
+        }
         inputMonitoringPermission = HotkeyService.shared.permissionState
         accessibilityPermission = HotkeyService.shared.accessibilityPermissionState
+        systemAppsPinchGestureEnabled = SystemTrackpadGesturePreferences
+            .isAppsPinchGestureEnabled()
 
-        if UserDefaults.standard.object(forKey: Self.launchAtLoginKey) == nil {
-            launchAtLogin = true
-            UserDefaults.standard.set(true, forKey: Self.launchAtLoginKey)
-            applyLaunchAtLogin()
-        } else {
-            launchAtLogin = Self.isLaunchAtLoginEnabled()
+        let storedShowMenuBarIcon = UserDefaults.standard.object(
+            forKey: Self.showMenuBarIconKey
+        ) as? Bool
+        showMenuBarIcon = storedShowMenuBarIcon ?? Self.defaultShowMenuBarIcon
+        if storedShowMenuBarIcon == nil {
+            UserDefaults.standard.set(
+                Self.defaultShowMenuBarIcon,
+                forKey: Self.showMenuBarIconKey
+            )
         }
+
+        let appliedLoginDefault = UserDefaults.standard.bool(forKey: Self.launchAtLoginDefaultMigrationKey)
+        let storedLaunchAtLogin = UserDefaults.standard.object(forKey: Self.launchAtLoginKey) as? Bool
+        launchAtLogin = Self.resolvedLaunchAtLoginPreference(
+            storedValue: storedLaunchAtLogin,
+            migrationApplied: appliedLoginDefault
+        )
+        if !appliedLoginDefault {
+            // One-time migration: older development builds persisted `false`
+            // before launch-at-login became the product default.
+            UserDefaults.standard.set(Self.defaultLaunchAtLogin, forKey: Self.launchAtLoginKey)
+            UserDefaults.standard.set(true, forKey: Self.launchAtLoginDefaultMigrationKey)
+        }
+        applyLaunchAtLogin()
 
         NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)
             .sink { [weak self] _ in
@@ -297,28 +414,49 @@ final class AppSettings: ObservableObject {
     }
 
     func applyLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        launchAtLoginError = nil
         do {
             if launchAtLogin {
-                if SMAppService.mainApp.status != .enabled {
-                    try SMAppService.mainApp.register()
+                switch service.status {
+                case .enabled, .requiresApproval:
+                    break
+                case .notRegistered, .notFound:
+                    try service.register()
+                @unknown default:
+                    try service.register()
                 }
-            } else if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
+            } else if service.status != .notRegistered {
+                try service.unregister()
             }
         } catch {
-            setLaunchAtLoginWithoutApplying(Self.isLaunchAtLoginEnabled())
+            launchAtLoginError = error.localizedDescription
         }
+        refreshLaunchAtLoginState()
     }
 
     func refreshLaunchAtLoginStatus() {
-        setLaunchAtLoginWithoutApplying(Self.isLaunchAtLoginEnabled())
+        refreshLaunchAtLoginState()
+        if launchAtLogin, SMAppService.mainApp.status == .notRegistered {
+            applyLaunchAtLogin()
+        }
     }
 
     func refreshGlobalShortcutPermissions(rebuildEventTap: Bool = false) {
-        inputMonitoringPermission = HotkeyService.shared.permissionState
-        accessibilityPermission = HotkeyService.shared.accessibilityPermissionState
         if rebuildEventTap {
             HotkeyService.shared.refreshPermissions()
+        }
+        inputMonitoringPermission = HotkeyService.shared.permissionState
+        accessibilityPermission = HotkeyService.shared.accessibilityPermissionState
+    }
+
+    func requestGlobalShortcutPermissionsIfNeeded() {
+        if HotkeyService.shared.accessibilityPermissionState == .required {
+            _ = HotkeyService.shared.requestAccessibilityPermission()
+        }
+        refreshGlobalShortcutPermissions(rebuildEventTap: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.refreshGlobalShortcutPermissions(rebuildEventTap: true)
         }
     }
 
@@ -340,6 +478,12 @@ final class AppSettings: ObservableObject {
 
     func updateTrackpadServiceStatus(_ status: TrackpadGestureService.Status) {
         trackpadServiceStatus = status
+    }
+
+    func refreshSystemTrackpadGestureConflict() {
+        let nextValue = SystemTrackpadGesturePreferences.isAppsPinchGestureEnabled()
+        guard systemAppsPinchGestureEnabled != nextValue else { return }
+        systemAppsPinchGestureEnabled = nextValue
     }
 
     func openInputMonitoringSettings() {
@@ -378,15 +522,47 @@ final class AppSettings: ObservableObject {
         )
     }
 
-    private static func isLaunchAtLoginEnabled() -> Bool {
-        SMAppService.mainApp.status == .enabled
+    func openLoginItemsSettings() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 
-    private func setLaunchAtLoginWithoutApplying(_ enabled: Bool) {
-        isApplyingLaunchAtLoginState = true
-        launchAtLogin = enabled
-        UserDefaults.standard.set(enabled, forKey: Self.launchAtLoginKey)
-        isApplyingLaunchAtLoginState = false
+    var shortcutOverrideReady: Bool {
+        HotkeyService.shared.canOverrideSystemShortcut
+    }
+
+    var activeHotkey: Hotkey? {
+        hotkeyPreset.hotkey(customHotkey: customHotkey)
+    }
+
+    var shortcutHasLikelyConflict: Bool {
+        activeHotkey?.isLikelySystemShortcut == true
+    }
+
+    func setRecordedHotkey(_ hotkey: Hotkey?) {
+        customHotkey = hotkey
+        hotkeyPreset = hotkey == nil ? .none : .custom
+    }
+
+    static func resolvedLaunchAtLoginPreference(
+        storedValue: Bool?,
+        migrationApplied: Bool
+    ) -> Bool {
+        migrationApplied ? (storedValue ?? defaultLaunchAtLogin) : defaultLaunchAtLogin
+    }
+
+    private func refreshLaunchAtLoginState() {
+        switch SMAppService.mainApp.status {
+        case .enabled:
+            launchAtLoginState = .enabled
+        case .requiresApproval:
+            launchAtLoginState = .requiresApproval
+        case .notRegistered:
+            launchAtLoginState = launchAtLogin ? .unavailable : .disabled
+        case .notFound:
+            launchAtLoginState = .unavailable
+        @unknown default:
+            launchAtLoginState = .unavailable
+        }
     }
 
     var colorScheme: ColorScheme? {
@@ -422,7 +598,14 @@ final class AppSettings: ObservableObject {
     }
 
     func title(for hotkeyPreset: HotkeyPreset) -> String {
-        hotkeyPreset == .none ? text(.hotkeyNone) : hotkeyPreset.displayName
+        switch hotkeyPreset {
+        case .none:
+            return text(.hotkeyNone)
+        case .custom:
+            return customHotkey?.displayName ?? text(.hotkeyCustom)
+        default:
+            return hotkeyPreset.displayName
+        }
     }
 
     func title(for gesture: TrackpadGesturePreset) -> String {
@@ -432,6 +615,21 @@ final class AppSettings: ObservableObject {
         case .fourFingerTap: return text(.trackpadFourFingerTap)
         case .fourFingerPinch: return text(.trackpadFourFingerPinch)
         }
+    }
+
+    var trackpadGestureDescription: String {
+        switch trackpadGesture {
+        case .disabled:
+            return ""
+        case .fourFingerPinch:
+            return text(.trackpadPinchBehavior)
+        case .threeFingerTap, .fourFingerTap:
+            return text(.trackpadTapBehavior)
+        }
+    }
+
+    var hasSystemAppsGestureConflict: Bool {
+        trackpadGesture == .fourFingerPinch && systemAppsPinchGestureEnabled
     }
 
     var trackpadStatusText: String {
@@ -488,6 +686,34 @@ final class AppSettings: ObservableObject {
             .simplifiedChinese: "调整 OrbitPad 的显示偏好。", .traditionalChinese: "調整 OrbitPad 的顯示偏好。", .japanese: "OrbitPad の表示設定を調整します。", .korean: "OrbitPad의 표시 환경설정을 조정합니다.",
             .english: "Adjust OrbitPad display preferences.", .french: "Ajustez les préférences d’affichage d’OrbitPad.", .german: "Passe die Anzeigeeinstellungen von OrbitPad an.", .arabic: "اضبط تفضيلات عرض OrbitPad."
         ],
+        .general: [
+            .simplifiedChinese: "通用", .traditionalChinese: "一般", .japanese: "一般", .korean: "일반",
+            .english: "General", .french: "Général", .german: "Allgemein", .arabic: "عام"
+        ],
+        .appearance: [
+            .simplifiedChinese: "外观", .traditionalChinese: "外觀", .japanese: "外観", .korean: "모양",
+            .english: "Appearance", .french: "Apparence", .german: "Erscheinungsbild", .arabic: "المظهر"
+        ],
+        .shortcuts: [
+            .simplifiedChinese: "快捷键与手势", .traditionalChinese: "快捷鍵與手勢", .japanese: "ショートカットとジェスチャ", .korean: "단축키 및 제스처",
+            .english: "Shortcuts & Gestures", .french: "Raccourcis et gestes", .german: "Kurzbefehle & Gesten", .arabic: "الاختصارات والإيماءات"
+        ],
+        .layout: [
+            .simplifiedChinese: "布局", .traditionalChinese: "佈局", .japanese: "レイアウト", .korean: "레이아웃",
+            .english: "Layout", .french: "Disposition", .german: "Layout", .arabic: "التخطيط"
+        ],
+        .about: [
+            .simplifiedChinese: "关于", .traditionalChinese: "關於", .japanese: "このアプリについて", .korean: "정보",
+            .english: "About", .french: "À propos", .german: "Über", .arabic: "حول"
+        ],
+        .window: [
+            .simplifiedChinese: "窗口", .traditionalChinese: "視窗", .japanese: "ウインドウ", .korean: "윈도우",
+            .english: "Window", .french: "Fenêtre", .german: "Fenster", .arabic: "نافذة"
+        ],
+        .closeWindow: [
+            .simplifiedChinese: "关闭窗口", .traditionalChinese: "關閉視窗", .japanese: "ウインドウを閉じる", .korean: "윈도우 닫기",
+            .english: "Close Window", .french: "Fermer la fenêtre", .german: "Fenster schließen", .arabic: "إغلاق النافذة"
+        ],
         .theme: [
             .simplifiedChinese: "主题", .traditionalChinese: "主題", .japanese: "テーマ", .korean: "테마",
             .english: "Theme", .french: "Thème", .german: "Design", .arabic: "السمة"
@@ -516,6 +742,26 @@ final class AppSettings: ObservableObject {
             .simplifiedChinese: "开机启动", .traditionalChinese: "登入時啟動", .japanese: "ログイン時に起動", .korean: "로그인 시 실행",
             .english: "Launch at Login", .french: "Lancer à l’ouverture de session", .german: "Beim Anmelden starten", .arabic: "التشغيل عند تسجيل الدخول"
         ],
+        .showMenuBarIcon: [
+            .simplifiedChinese: "在菜单栏中显示图标", .traditionalChinese: "在選單列中顯示圖示", .japanese: "メニューバーにアイコンを表示", .korean: "메뉴 막대에 아이콘 표시",
+            .english: "Show Icon in Menu Bar", .french: "Afficher l’icône dans la barre des menus", .german: "Symbol in der Menüleiste anzeigen", .arabic: "إظهار الأيقونة في شريط القوائم"
+        ],
+        .launchAtLoginEnabled: [
+            .simplifiedChinese: "已加入系统登录项", .traditionalChinese: "已加入系統登入項目", .japanese: "ログイン項目に追加済み", .korean: "로그인 항목에 추가됨",
+            .english: "Added to Login Items", .french: "Ajouté aux éléments d’ouverture", .german: "Zu Anmeldeobjekten hinzugefügt", .arabic: "تمت الإضافة إلى عناصر تسجيل الدخول"
+        ],
+        .launchAtLoginRequiresApproval: [
+            .simplifiedChinese: "需要在系统设置中允许 OrbitPad", .traditionalChinese: "需要在系統設定中允許 OrbitPad", .japanese: "システム設定で OrbitPad の許可が必要です", .korean: "시스템 설정에서 OrbitPad를 허용해야 합니다",
+            .english: "Allow OrbitPad in System Settings", .french: "Autorisez OrbitPad dans Réglages Système", .german: "OrbitPad in den Systemeinstellungen erlauben", .arabic: "اسمح لـ OrbitPad في إعدادات النظام"
+        ],
+        .launchAtLoginUnavailable: [
+            .simplifiedChinese: "暂时无法注册登录项", .traditionalChinese: "暫時無法註冊登入項目", .japanese: "ログイン項目を登録できません", .korean: "로그인 항목을 등록할 수 없음",
+            .english: "Unable to register the login item", .french: "Impossible d’enregistrer l’élément d’ouverture", .german: "Anmeldeobjekt konnte nicht registriert werden", .arabic: "تعذر تسجيل عنصر تسجيل الدخول"
+        ],
+        .openLoginItemsSettings: [
+            .simplifiedChinese: "打开登录项设置", .traditionalChinese: "打開登入項目設定", .japanese: "ログイン項目設定を開く", .korean: "로그인 항목 설정 열기",
+            .english: "Open Login Items Settings", .french: "Ouvrir les éléments d’ouverture", .german: "Anmeldeobjekte öffnen", .arabic: "فتح إعدادات عناصر تسجيل الدخول"
+        ],
         .hotkey: [
             .simplifiedChinese: "快捷键", .traditionalChinese: "快捷鍵", .japanese: "ショートカット", .korean: "단축키",
             .english: "Shortcut", .french: "Raccourci", .german: "Kurzbefehl", .arabic: "اختصار لوحة المفاتيح"
@@ -524,9 +770,41 @@ final class AppSettings: ObservableObject {
             .simplifiedChinese: "无", .traditionalChinese: "無", .japanese: "なし", .korean: "없음",
             .english: "None", .french: "Aucun", .german: "Keine", .arabic: "بدون"
         ],
+        .hotkeyCustom: [
+            .simplifiedChinese: "自定义", .traditionalChinese: "自訂", .japanese: "カスタム", .korean: "사용자 설정",
+            .english: "Custom", .french: "Personnalisé", .german: "Eigener", .arabic: "مخصص"
+        ],
+        .recordShortcut: [
+            .simplifiedChinese: "录制快捷键", .traditionalChinese: "錄製快捷鍵", .japanese: "ショートカットを記録", .korean: "단축키 기록",
+            .english: "Record Shortcut", .french: "Enregistrer le raccourci", .german: "Kurzbefehl aufnehmen", .arabic: "تسجيل الاختصار"
+        ],
+        .recordingShortcut: [
+            .simplifiedChinese: "请按快捷键…", .traditionalChinese: "請按快捷鍵…", .japanese: "キーを押してください…", .korean: "단축키를 누르십시오…",
+            .english: "Press shortcut…", .french: "Appuyez sur le raccourci…", .german: "Kurzbefehl drücken…", .arabic: "اضغط الاختصار…"
+        ],
+        .shortcutConflictWarning: [
+            .simplifiedChinese: "该组合通常已被 macOS 使用；授权后 OrbitPad 会尝试优先接管。", .traditionalChinese: "此組合通常已被 macOS 使用；授權後 OrbitPad 會嘗試優先接管。", .japanese: "この組み合わせは通常 macOS が使用します。許可後に OrbitPad が優先取得を試みます。", .korean: "이 조합은 일반적으로 macOS에서 사용합니다. 권한을 부여하면 OrbitPad가 우선 처리를 시도합니다.",
+            .english: "macOS commonly uses this combination. OrbitPad will try to take priority after permission is granted.", .french: "Cette combinaison est généralement utilisée par macOS. OrbitPad tentera d’être prioritaire après autorisation.", .german: "Diese Kombination wird meist von macOS verwendet. Nach der Freigabe versucht OrbitPad, sie vorrangig zu übernehmen.", .arabic: "يستخدم macOS هذه المجموعة عادةً. سيحاول OrbitPad إعطاءها الأولوية بعد منح الإذن."
+        ],
+        .shortcutRequirement: [
+            .simplifiedChinese: "普通按键需要至少一个修饰键；功能键可单独使用。按 Delete 清除，Esc 取消。", .traditionalChinese: "一般按鍵需要至少一個修飾鍵；功能鍵可單獨使用。按 Delete 清除，Esc 取消。", .japanese: "通常のキーには修飾キーが必要です。ファンクションキーは単独で使えます。Delete で消去、Esc で取消します。", .korean: "일반 키에는 보조 키가 필요합니다. 기능 키는 단독으로 사용할 수 있습니다. Delete로 지우고 Esc로 취소합니다.",
+            .english: "Regular keys require a modifier; function keys may be used alone. Delete clears and Escape cancels.", .french: "Les touches ordinaires exigent un modificateur ; les touches de fonction peuvent être utilisées seules. Suppr efface et Échap annule.", .german: "Normale Tasten benötigen eine Zusatztaste; Funktionstasten können allein verwendet werden. Löschen entfernt, Escape bricht ab.", .arabic: "تتطلب المفاتيح العادية مفتاح تعديل، ويمكن استخدام مفاتيح الوظائف منفردة. يحذف Delete الاختصار ويلغي Escape التسجيل."
+        ],
+        .shortcutOverrideReady: [
+            .simplifiedChinese: "F4 已由 OrbitPad 接管", .traditionalChinese: "F4 已由 OrbitPad 接管", .japanese: "F4 は OrbitPad が使用します", .korean: "F4를 OrbitPad에서 사용 중",
+            .english: "F4 is controlled by OrbitPad", .french: "F4 est contrôlée par OrbitPad", .german: "F4 wird von OrbitPad gesteuert", .arabic: "يتحكم OrbitPad في F4"
+        ],
+        .shortcutOverrideNeedsPermission: [
+            .simplifiedChinese: "授权后才能覆盖系统或其他应用的 F4", .traditionalChinese: "授權後才能覆蓋系統或其他 App 的 F4", .japanese: "システムや他のアプリより優先するには許可が必要です", .korean: "시스템 또는 다른 앱의 F4보다 우선하려면 권한이 필요합니다",
+            .english: "Permission is required to override F4 used by macOS or other apps", .french: "Une autorisation est requise pour remplacer F4 utilisée par macOS ou d’autres apps", .german: "Zum Überschreiben der von macOS oder anderen Apps verwendeten F4-Taste ist eine Berechtigung erforderlich", .arabic: "يلزم منح الإذن لتجاوز F4 المستخدمة بواسطة macOS أو التطبيقات الأخرى"
+        ],
         .keyboardAndTrackpad: [
             .simplifiedChinese: "键盘与触控板", .traditionalChinese: "鍵盤與觸控式軌跡板", .japanese: "キーボードとトラックパッド", .korean: "키보드 및 트랙패드",
             .english: "Keyboard & Trackpad", .french: "Clavier et trackpad", .german: "Tastatur & Trackpad", .arabic: "لوحة المفاتيح ولوحة التعقب"
+        ],
+        .pageNavigationShortcut: [
+            .simplifiedChinese: "切换页面", .traditionalChinese: "切換頁面", .japanese: "ページを切り替える", .korean: "페이지 전환",
+            .english: "Switch pages", .french: "Changer de page", .german: "Seiten wechseln", .arabic: "التبديل بين الصفحات"
         ],
         .inputMonitoring: [
             .simplifiedChinese: "输入监控", .traditionalChinese: "輸入監控", .japanese: "入力監視", .korean: "입력 모니터링",
@@ -573,8 +851,16 @@ final class AppSettings: ObservableObject {
             .english: "Four-Finger Tap", .french: "Toucher à quatre doigts", .german: "Tippen mit vier Fingern", .arabic: "نقرة بأربعة أصابع"
         ],
         .trackpadFourFingerPinch: [
-            .simplifiedChinese: "拇指与三指捏合/展开", .traditionalChinese: "拇指與三指捏合/展開", .japanese: "親指と3本指でピンチ", .korean: "엄지와 세 손가락 오므리기/펼치기",
-            .english: "Thumb + Three-Finger Pinch", .french: "Pincer avec le pouce et trois doigts", .german: "Daumen + Drei-Finger-Pinch", .arabic: "ضم الإبهام وثلاثة أصابع"
+            .simplifiedChinese: "四指捏合/展开（推荐）", .traditionalChinese: "四指捏合/展開（建議）", .japanese: "4本指でピンチ（推奨）", .korean: "네 손가락 오므리기/펼치기(권장)",
+            .english: "Four-Finger Pinch (Recommended)", .french: "Pincement à quatre doigts (recommandé)", .german: "Vier-Finger-Pinch (empfohlen)", .arabic: "ضم أربعة أصابع (موصى به)"
+        ],
+        .trackpadPinchBehavior: [
+            .simplifiedChinese: "向内捏合显示 OrbitPad，向外展开隐藏。一次手势只触发一次。", .traditionalChinese: "向內捏合顯示 OrbitPad，向外展開隱藏。每次手勢只觸發一次。", .japanese: "内側にピンチして OrbitPad を表示し、外側に広げて非表示にします。1回のジェスチャにつき1回だけ実行されます。", .korean: "안쪽으로 오므리면 OrbitPad가 표시되고 바깥쪽으로 펼치면 숨겨집니다. 한 번의 제스처에는 한 번만 실행됩니다.",
+            .english: "Pinch inward to show OrbitPad and spread outward to hide it. Each gesture triggers once.", .french: "Pincez vers l’intérieur pour afficher OrbitPad et écartez les doigts pour le masquer. Chaque geste ne se déclenche qu’une fois.", .german: "Nach innen zusammenziehen zeigt OrbitPad, nach außen spreizen blendet es aus. Jede Geste wird nur einmal ausgelöst.", .arabic: "اضمم الأصابع للداخل لإظهار OrbitPad وافردها للخارج لإخفائه. يتم تشغيل كل إيماءة مرة واحدة."
+        ],
+        .trackpadTapBehavior: [
+            .simplifiedChinese: "轻点一次可显示或隐藏 OrbitPad。", .traditionalChinese: "輕點一次可顯示或隱藏 OrbitPad。", .japanese: "1回タップすると OrbitPad の表示と非表示が切り替わります。", .korean: "한 번 탭하면 OrbitPad 표시와 숨기기가 전환됩니다.",
+            .english: "Tap once to show or hide OrbitPad.", .french: "Touchez une fois pour afficher ou masquer OrbitPad.", .german: "Einmal tippen, um OrbitPad ein- oder auszublenden.", .arabic: "انقر مرة واحدة لإظهار OrbitPad أو إخفائه."
         ],
         .trackpadReady: [
             .simplifiedChinese: "手势监听已启用", .traditionalChinese: "手勢監聽已啟用", .japanese: "ジェスチャ監視は有効です", .korean: "제스처 모니터링이 활성화됨",
@@ -592,9 +878,69 @@ final class AppSettings: ObservableObject {
             .simplifiedChinese: "若系统同时响应，请关闭系统“应用”“调度中心”或三指拖移手势。", .traditionalChinese: "若系統同時回應，請關閉系統「App」「指揮中心」或三指拖移手勢。", .japanese: "システムも反応する場合は、Apps、Mission Control、または3本指ドラッグを無効にしてください。", .korean: "macOS도 반응하면 앱, Mission Control 또는 세 손가락 드래그 제스처를 비활성화하십시오.",
             .english: "If macOS also responds, disable its Apps, Mission Control, or three-finger drag gesture.", .french: "Si macOS réagit aussi, désactivez Apps, Mission Control ou le glissement à trois doigts.", .german: "Wenn macOS ebenfalls reagiert, deaktiviere Apps, Mission Control oder Drei-Finger-Bewegen.", .arabic: "إذا استجاب macOS أيضًا، فعطّل إيماءة التطبيقات أو Mission Control أو السحب بثلاثة أصابع."
         ],
+        .systemAppsGestureConflictTitle: [
+            .simplifiedChinese: "系统“App”手势也已开启", .traditionalChinese: "系統「App」手勢也已開啟", .japanese: "システムの「Apps」ジェスチャも有効です", .korean: "시스템 ‘앱’ 제스처도 켜져 있음",
+            .english: "The system Apps gesture is also enabled", .french: "Le geste Apps du système est également activé", .german: "Die systemweite Apps-Geste ist ebenfalls aktiviert", .arabic: "إيماءة التطبيقات في النظام مفعلة أيضًا"
+        ],
+        .systemAppsGestureConflictMessage: [
+            .simplifiedChinese: "四指捏合会同时打开 OrbitPad 和系统 App。请在系统触控板设置中关闭“App”手势。OrbitPad 不会自动修改你的系统设置。", .traditionalChinese: "四指捏合會同時開啟 OrbitPad 和系統 App。請在系統觸控式軌跡板設定中關閉「App」手勢。OrbitPad 不會自動修改你的系統設定。", .japanese: "4本指のピンチで OrbitPad とシステムの Apps が同時に開きます。トラックパッド設定で「Apps」ジェスチャをオフにしてください。OrbitPad がシステム設定を自動変更することはありません。", .korean: "네 손가락 오므리기를 사용하면 OrbitPad와 시스템 앱이 동시에 열립니다. 트랙패드 설정에서 ‘앱’ 제스처를 끄십시오. OrbitPad는 시스템 설정을 자동으로 변경하지 않습니다.",
+            .english: "A four-finger pinch will open both OrbitPad and the system Apps view. Turn off the Apps gesture in Trackpad settings. OrbitPad never changes system settings automatically.", .french: "Un pincement à quatre doigts ouvre OrbitPad et la vue Apps du système. Désactivez le geste Apps dans les réglages du trackpad. OrbitPad ne modifie jamais automatiquement les réglages système.", .german: "Ein Vier-Finger-Pinch öffnet OrbitPad und die systemweite Apps-Ansicht. Deaktiviere die Apps-Geste in den Trackpad-Einstellungen. OrbitPad ändert Systemeinstellungen niemals automatisch.", .arabic: "سيؤدي ضم أربعة أصابع إلى فتح OrbitPad وعرض التطبيقات في النظام معًا. أوقف إيماءة التطبيقات من إعدادات لوحة التعقب. لا يغير OrbitPad إعدادات النظام تلقائيًا."
+        ],
+        .trackpadAlternativeHint: [
+            .simplifiedChinese: "也可以改用“四指轻点”，避免与系统 App 手势冲突。", .traditionalChinese: "也可以改用「四指輕點」，避免與系統 App 手勢衝突。", .japanese: "「4本指タップ」に変更すると、システムの Apps ジェスチャとの競合を避けられます。", .korean: "‘네 손가락 탭’으로 변경하면 시스템 앱 제스처와의 충돌을 피할 수 있습니다.",
+            .english: "You can also choose Four-Finger Tap to avoid the system Apps gesture.", .french: "Vous pouvez aussi choisir Toucher à quatre doigts pour éviter le geste Apps du système.", .german: "Alternativ verhindert Vier-Finger-Tippen den Konflikt mit der systemweiten Apps-Geste.", .arabic: "يمكنك أيضًا اختيار النقر بأربعة أصابع لتجنب التعارض مع إيماءة التطبيقات في النظام."
+        ],
         .openTrackpadSettings: [
             .simplifiedChinese: "打开触控板设置", .traditionalChinese: "打開觸控式軌跡板設定", .japanese: "トラックパッド設定を開く", .korean: "트랙패드 설정 열기",
             .english: "Open Trackpad Settings", .french: "Ouvrir les réglages du trackpad", .german: "Trackpad-Einstellungen öffnen", .arabic: "فتح إعدادات لوحة التعقب"
+        ],
+        .layoutDescription: [
+            .simplifiedChinese: "OrbitPad 在所有屏幕上保持 7 列、5 行；图标和间距会自动适应屏幕。", .traditionalChinese: "OrbitPad 在所有螢幕上維持 7 欄、5 列；圖示和間距會自動適應螢幕。", .japanese: "OrbitPad はすべての画面で 7 列×5 行を維持し、アイコンと間隔を自動調整します。", .korean: "OrbitPad는 모든 화면에서 7열×5행을 유지하며 아이콘과 간격을 자동 조절합니다.",
+            .english: "OrbitPad keeps a 7-column, 5-row grid on every display and adapts icon size and spacing automatically.", .french: "OrbitPad conserve une grille de 7 colonnes sur 5 lignes et adapte automatiquement les icônes et l’espacement.", .german: "OrbitPad verwendet auf jedem Bildschirm ein Raster mit 7 Spalten und 5 Zeilen und passt Symbolgröße und Abstände automatisch an.", .arabic: "يحافظ OrbitPad على شبكة من 7 أعمدة و5 صفوف على كل شاشة ويضبط حجم الأيقونات والمسافات تلقائيًا."
+        ],
+        .layoutFixedGrid: [
+            .simplifiedChinese: "固定网格：7 × 5", .traditionalChinese: "固定網格：7 × 5", .japanese: "固定グリッド：7 × 5", .korean: "고정 그리드: 7 × 5",
+            .english: "Fixed Grid: 7 × 5", .french: "Grille fixe : 7 × 5", .german: "Festes Raster: 7 × 5", .arabic: "شبكة ثابتة: 7 × 5"
+        ],
+        .refreshApplications: [
+            .simplifiedChinese: "重新扫描应用", .traditionalChinese: "重新掃描 App", .japanese: "アプリを再スキャン", .korean: "앱 다시 스캔",
+            .english: "Rescan Applications", .french: "Analyser à nouveau les applications", .german: "Apps erneut scannen", .arabic: "إعادة فحص التطبيقات"
+        ],
+        .resetLayout: [
+            .simplifiedChinese: "恢复默认布局", .traditionalChinese: "回復預設佈局", .japanese: "レイアウトをリセット", .korean: "기본 레이아웃 복원",
+            .english: "Restore Default Layout", .french: "Rétablir la disposition", .german: "Standardlayout wiederherstellen", .arabic: "استعادة التخطيط الافتراضي"
+        ],
+        .resetLayoutTitle: [
+            .simplifiedChinese: "恢复默认布局？", .traditionalChinese: "回復預設佈局？", .japanese: "レイアウトをリセットしますか？", .korean: "기본 레이아웃으로 복원할까요?",
+            .english: "Restore Default Layout?", .french: "Rétablir la disposition ?", .german: "Standardlayout wiederherstellen?", .arabic: "استعادة التخطيط الافتراضي؟"
+        ],
+        .resetLayoutMessage: [
+            .simplifiedChinese: "页面顺序、文件夹、隐藏项目和自定义位置都会被重新生成。此操作不会卸载任何应用。", .traditionalChinese: "頁面順序、資料夾、隱藏項目和自訂位置都會重新產生。此操作不會解除安裝任何 App。", .japanese: "ページ順、フォルダ、非表示項目、カスタム位置が再生成されます。アプリは削除されません。", .korean: "페이지 순서, 폴더, 숨긴 항목 및 사용자 지정 위치가 다시 생성됩니다. 앱은 제거되지 않습니다.",
+            .english: "Page order, folders, hidden items, and custom positions will be regenerated. No applications are uninstalled.", .french: "L’ordre des pages, les dossiers, les éléments masqués et les positions seront régénérés. Aucune application ne sera désinstallée.", .german: "Seitenfolge, Ordner, ausgeblendete Elemente und eigene Positionen werden neu erstellt. Es werden keine Apps deinstalliert.", .arabic: "ستتم إعادة إنشاء ترتيب الصفحات والمجلدات والعناصر المخفية والمواضع المخصصة. لن تتم إزالة أي تطبيق."
+        ],
+        .revealLayoutFile: [
+            .simplifiedChinese: "在访达中显示布局文件", .traditionalChinese: "在 Finder 中顯示佈局檔案", .japanese: "Finder でレイアウトファイルを表示", .korean: "Finder에서 레이아웃 파일 보기",
+            .english: "Show Layout File in Finder", .french: "Afficher le fichier dans le Finder", .german: "Layoutdatei im Finder zeigen", .arabic: "إظهار ملف التخطيط في Finder"
+        ],
+        .exportLayout: [
+            .simplifiedChinese: "导出布局…", .traditionalChinese: "匯出佈局…", .japanese: "レイアウトを書き出す…", .korean: "레이아웃 내보내기…",
+            .english: "Export Layout…", .french: "Exporter la disposition…", .german: "Layout exportieren…", .arabic: "تصدير التخطيط…"
+        ],
+        .importLayout: [
+            .simplifiedChinese: "导入布局…", .traditionalChinese: "匯入佈局…", .japanese: "レイアウトを読み込む…", .korean: "레이아웃 가져오기…",
+            .english: "Import Layout…", .french: "Importer une disposition…", .german: "Layout importieren…", .arabic: "استيراد التخطيط…"
+        ],
+        .operationComplete: [
+            .simplifiedChinese: "操作已完成", .traditionalChinese: "操作已完成", .japanese: "操作が完了しました", .korean: "작업 완료",
+            .english: "Operation completed", .french: "Opération terminée", .german: "Vorgang abgeschlossen", .arabic: "اكتملت العملية"
+        ],
+        .applicationVersion: [
+            .simplifiedChinese: "版本", .traditionalChinese: "版本", .japanese: "バージョン", .korean: "버전",
+            .english: "Version", .french: "Version", .german: "Version", .arabic: "الإصدار"
+        ],
+        .dataLocation: [
+            .simplifiedChinese: "布局数据", .traditionalChinese: "佈局資料", .japanese: "レイアウトデータ", .korean: "레이아웃 데이터",
+            .english: "Layout Data", .french: "Données de disposition", .german: "Layoutdaten", .arabic: "بيانات التخطيط"
         ],
         .openOrbitPad: [
             .simplifiedChinese: "打开 OrbitPad", .traditionalChinese: "打開 OrbitPad", .japanese: "OrbitPad を開く", .korean: "OrbitPad 열기",

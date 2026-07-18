@@ -248,14 +248,220 @@ final class launchpadTests: XCTestCase {
         XCTAssertEqual(AppSettings.missingLocalizationEntries, [])
     }
 
+    @MainActor
     func testLanguagePickerUsesDistinctNativeNames() {
         let titles = AppSettings.Language.allCases.map(\.title)
         XCTAssertEqual(Set(titles).count, titles.count)
         XCTAssertEqual(AppSettings.Language.allCases.count, 9)
         XCTAssertEqual(AppSettings.defaultLanguage, .system)
+        XCTAssertTrue(AppSettings.defaultLaunchAtLogin)
         XCTAssertEqual(AppSettings.Language.persistedValue("system"), .system)
         XCTAssertEqual(AppSettings.Language.korean.localeIdentifier, "ko")
         XCTAssertEqual(AppSettings.Language.persistedValue("chinese"), .simplifiedChinese)
+    }
+
+    func testRecordedHotkeyDisplayAndConflictDetection() {
+        XCTAssertEqual(Hotkey.defaultF4.displayName, "F4")
+        XCTAssertFalse(Hotkey.defaultF4.isLikelySystemShortcut)
+
+        let commandSpace = Hotkey(keyCode: 0x31, modifiers: 0x0100)
+        XCTAssertEqual(commandSpace.displayName, "⌘Space")
+        XCTAssertTrue(commandSpace.isLikelySystemShortcut)
+
+        let optionA = Hotkey(keyCode: 0x00, modifiers: 0x0800)
+        XCTAssertEqual(optionA.displayName, "⌥A")
+        XCTAssertFalse(optionA.isLikelySystemShortcut)
+
+        let commandBacktick = Hotkey(keyCode: 0x32, modifiers: 0x0100)
+        XCTAssertEqual(commandBacktick.displayName, "⌘`")
+        XCTAssertTrue(commandBacktick.isLikelySystemShortcut)
+        XCTAssertEqual(
+            AppSettings.HotkeyPreset.commandBacktick.hotkey(customHotkey: nil),
+            commandBacktick
+        )
+        XCTAssertFalse(AppSettings.HotkeyPreset.allCases.map(\.rawValue).contains("f5"))
+        XCTAssertFalse(AppSettings.HotkeyPreset.allCases.map(\.rawValue).contains("f6"))
+    }
+
+    @MainActor
+    func testLaunchAtLoginDefaultMigration() {
+        XCTAssertTrue(
+            AppSettings.resolvedLaunchAtLoginPreference(
+                storedValue: false,
+                migrationApplied: false
+            )
+        )
+        XCTAssertFalse(
+            AppSettings.resolvedLaunchAtLoginPreference(
+                storedValue: false,
+                migrationApplied: true
+            )
+        )
+    }
+
+    func testLaunchPanelMediaKeyMatching() {
+        let legacyLaunchpadKeyDown = (13 << 16) | (0x0A << 8)
+        XCTAssertTrue(
+            HotkeyService.matchesLaunchPanelKey(
+                current: .defaultF4,
+                subtype: 8,
+                data: legacyLaunchpadKeyDown
+            )
+        )
+
+        let capsLockKeyDown = (4 << 16) | (0x0A << 8)
+        XCTAssertFalse(
+            HotkeyService.matchesLaunchPanelKey(
+                current: .defaultF4,
+                subtype: 8,
+                data: capsLockKeyDown
+            )
+        )
+        XCTAssertFalse(
+            HotkeyService.matchesLaunchPanelKey(
+                current: .defaultF4,
+                subtype: 8,
+                data: legacyLaunchpadKeyDown | 1
+            )
+        )
+        XCTAssertFalse(
+            HotkeyService.matchesLaunchPanelKey(
+                current: .defaultF4,
+                subtype: 8,
+                data: (13 << 16) | (0x0B << 8)
+            )
+        )
+    }
+
+    func testSearchTabSelectionStartsAtFirstResultAndWraps() {
+        let first = OrbitPadViewModel.nextSearchSelection(
+            current: nil,
+            count: 3,
+            reverse: false
+        )
+        XCTAssertEqual(first, IndexPath(item: 0, section: 0))
+
+        let second = OrbitPadViewModel.nextSearchSelection(
+            current: first,
+            count: 3,
+            reverse: false
+        )
+        XCTAssertEqual(second, IndexPath(item: 1, section: 0))
+
+        let wrapped = OrbitPadViewModel.nextSearchSelection(
+            current: IndexPath(item: 2, section: 0),
+            count: 3,
+            reverse: false
+        )
+        XCTAssertEqual(wrapped, IndexPath(item: 0, section: 0))
+    }
+
+    func testSearchShiftTabStartsAtLastResult() {
+        XCTAssertEqual(
+            OrbitPadViewModel.nextSearchSelection(
+                current: nil,
+                count: 3,
+                reverse: true
+            ),
+            IndexPath(item: 2, section: 0)
+        )
+        XCTAssertNil(
+            OrbitPadViewModel.nextSearchSelection(
+                current: nil,
+                count: 0,
+                reverse: false
+            )
+        )
+    }
+
+    func testGridArrowSelectionStartsAtFirstItem() {
+        for direction in [
+            OrbitPadViewModel.MoveDirection.left,
+            .right,
+            .up,
+            .down
+        ] {
+            XCTAssertEqual(
+                OrbitPadViewModel.nextGridItemIndex(
+                    current: nil,
+                    count: 12,
+                    columns: 7,
+                    direction: direction
+                ),
+                0
+            )
+        }
+    }
+
+    func testGridArrowSelectionMovesByItemAndRow() {
+        XCTAssertEqual(
+            OrbitPadViewModel.nextGridItemIndex(
+                current: 8,
+                count: 20,
+                columns: 7,
+                direction: .left
+            ),
+            7
+        )
+        XCTAssertEqual(
+            OrbitPadViewModel.nextGridItemIndex(
+                current: 8,
+                count: 20,
+                columns: 7,
+                direction: .right
+            ),
+            9
+        )
+        XCTAssertEqual(
+            OrbitPadViewModel.nextGridItemIndex(
+                current: 8,
+                count: 20,
+                columns: 7,
+                direction: .up
+            ),
+            1
+        )
+        XCTAssertEqual(
+            OrbitPadViewModel.nextGridItemIndex(
+                current: 8,
+                count: 20,
+                columns: 7,
+                direction: .down
+            ),
+            15
+        )
+    }
+
+    func testRapidKeyboardPagingAccumulatesPendingDestination() {
+        let first = OrbitPadViewModel.keyboardPageTarget(
+            currentPage: 0,
+            pendingTarget: nil,
+            pageCount: 6,
+            step: 1
+        )
+        let second = OrbitPadViewModel.keyboardPageTarget(
+            currentPage: 0,
+            pendingTarget: first,
+            pageCount: 6,
+            step: 1
+        )
+        let third = OrbitPadViewModel.keyboardPageTarget(
+            currentPage: 0,
+            pendingTarget: second,
+            pageCount: 6,
+            step: 1
+        )
+
+        XCTAssertEqual([first, second, third], [1, 2, 3])
+        XCTAssertEqual(
+            OrbitPadViewModel.keyboardPageTarget(
+                currentPage: 0,
+                pendingTarget: third,
+                pageCount: 6,
+                step: -1
+            ),
+            2
+        )
     }
 
     func testThreeFingerTapTogglesOnceWhenTouchesEnd() {
@@ -317,6 +523,89 @@ final class launchpadTests: XCTestCase {
             ),
             .hide
         )
+    }
+
+    func testPinchTriggersOnlyOnceUntilEveryFingerLifts() {
+        var recognizer = TrackpadGestureRecognizer()
+
+        XCTAssertNil(
+            recognizer.consume(
+                samples: makeTouches(count: 4, scale: 1),
+                timestamp: 4,
+                preset: .fourFingerPinch
+            )
+        )
+        XCTAssertEqual(
+            recognizer.consume(
+                samples: makeTouches(count: 4, scale: 0.70),
+                timestamp: 4.14,
+                preset: .fourFingerPinch
+            ),
+            .show
+        )
+        XCTAssertNil(
+            recognizer.consume(
+                samples: makeTouches(count: 4, scale: 1.35),
+                timestamp: 4.30,
+                preset: .fourFingerPinch
+            )
+        )
+
+        XCTAssertNil(
+            recognizer.consume(
+                samples: [],
+                timestamp: 4.36,
+                preset: .fourFingerPinch
+            )
+        )
+        XCTAssertNil(
+            recognizer.consume(
+                samples: makeTouches(count: 4, scale: 1),
+                timestamp: 4.70,
+                preset: .fourFingerPinch
+            )
+        )
+        XCTAssertEqual(
+            recognizer.consume(
+                samples: makeTouches(count: 4, scale: 1.30),
+                timestamp: 4.82,
+                preset: .fourFingerPinch
+            ),
+            .hide
+        )
+    }
+
+    @MainActor
+    func testShortcutAndTrackpadDefaults() {
+        XCTAssertEqual(AppSettings.defaultHotkeyPreset, .f4)
+        XCTAssertEqual(AppSettings.defaultTrackpadGesture, .disabled)
+        XCTAssertTrue(AppSettings.defaultShowMenuBarIcon)
+    }
+
+    func testSystemAppsGestureConflictDetection() {
+        XCTAssertFalse(SystemTrackpadGesturePreferences.isAppsPinchGestureEnabled(values: []))
+        XCTAssertFalse(SystemTrackpadGesturePreferences.isAppsPinchGestureEnabled(values: [0, 0]))
+        XCTAssertTrue(SystemTrackpadGesturePreferences.isAppsPinchGestureEnabled(values: [2]))
+        XCTAssertTrue(SystemTrackpadGesturePreferences.isAppsPinchGestureEnabled(values: [0, 2]))
+    }
+
+    @MainActor
+    func testDockTileUsesFullFileURLAndDetectsExistingApplication() throws {
+        let url = URL(fileURLWithPath: "/Applications/OrbitPad.app", isDirectory: true)
+        let tile = DockPinningService.makeDockTile(for: url)
+
+        XCTAssertTrue(DockPinningService.containsApplication(at: url, in: [tile]))
+        XCTAssertFalse(
+            DockPinningService.containsApplication(
+                at: URL(fileURLWithPath: "/Applications/Another.app", isDirectory: true),
+                in: [tile]
+            )
+        )
+
+        let tileData = try XCTUnwrap(tile["tile-data"] as? [String: Any])
+        let fileData = try XCTUnwrap(tileData["file-data"] as? [String: Any])
+        XCTAssertEqual(fileData["_CFURLStringType"] as? Int, 15)
+        XCTAssertEqual(fileData["_CFURLString"] as? String, url.absoluteString)
     }
 
     private func makeApp(id: String) -> AppItem {

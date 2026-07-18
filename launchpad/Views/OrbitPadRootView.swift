@@ -102,6 +102,12 @@ struct OrbitPadRootView: View {
             .onReceive(NotificationCenter.default.publisher(for: .orbitPadFocusSearch)) { _ in
                 searchFocused = true
             }
+            .onReceive(NotificationCenter.default.publisher(for: .orbitPadBlurSearch)) { _ in
+                searchFocused = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .orbitPadActivateSelection)) { _ in
+                activateKeyboardSelection()
+            }
             .onReceive(NotificationCenter.default.publisher(for: .orbitPadWillDismissPanel)) { _ in
                 resetTransientStateForDismissal()
                 beginCloseAnimation()
@@ -237,7 +243,7 @@ struct OrbitPadRootView: View {
                         item: item,
                         geometry: viewModel.geometry,
                         isEditing: false,
-                        isSelected: false,
+                        isSelected: viewModel.selection == IndexPath(item: index, section: 0),
                         phase: 0,
                         isDropTarget: false,
                         isFolderMergeCandidate: false,
@@ -385,10 +391,10 @@ struct OrbitPadRootView: View {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .orbitPadPageLeft)) { _ in
-                snap(to: max(0, viewModel.currentPage - 1), width: width)
+                requestKeyboardPage(step: -1, width: width)
             }
             .onReceive(NotificationCenter.default.publisher(for: .orbitPadPageRight)) { _ in
-                snap(to: min(viewModel.pages.count - 1, viewModel.currentPage + 1), width: width)
+                requestKeyboardPage(step: 1, width: width)
             }
     }
 
@@ -508,6 +514,35 @@ struct OrbitPadRootView: View {
         .timingCurve(0.20, 0.84, 0.22, 1, duration: 0.24)
     }
 
+    private func requestKeyboardPage(step: Int, width: CGFloat) {
+        guard !openingLayoutLocked,
+              viewModel.searchQuery.isEmpty,
+              viewModel.openFolder == nil,
+              !viewModel.pages.isEmpty else { return }
+
+        let source = viewModel.currentPage
+        let base = pagerInteraction.keyboardTargetPage ?? source
+        let destination = OrbitPadViewModel.keyboardPageTarget(
+            currentPage: source,
+            pendingTarget: pagerInteraction.keyboardTargetPage,
+            pageCount: viewModel.pages.count,
+            step: step
+        )
+        guard destination != base else { return }
+
+        pagerInteraction.keyboardTargetPage = destination
+        let lowerBound = max(0, min(source, destination) - 1)
+        let upperBound = min(viewModel.pages.count - 1, max(source, destination) + 1)
+        activePageRenderSet = Set(lowerBound...upperBound)
+        IconCache.shared.preloadAsync(
+            items: viewModel.pageItems(
+                around: source,
+                radius: abs(destination - source) + 1
+            )
+        )
+        snap(to: destination, width: width)
+    }
+
     private func turnPageDuringGridDrag(_ direction: GridEdgeDirection, width: CGFloat) {
         guard gridDragSession.isDragging, !isPaging else { return }
         let destination: Int
@@ -564,6 +599,7 @@ struct OrbitPadRootView: View {
                 }
                 isPaging = false
                 activePageRenderSet = nil
+                pagerInteraction.keyboardTargetPage = nil
             }
         }
     }
@@ -613,6 +649,12 @@ struct OrbitPadRootView: View {
         case .folder(let folder):
             beginOpenFolder(folder, itemId: item.id)
         }
+    }
+
+    private func activateKeyboardSelection() {
+        guard let item = viewModel.selectedItem else { return }
+        searchFocused = false
+        handleTap(item)
     }
 
     private func beginOpenFolder(_ folder: FolderItem, itemId: String) {
@@ -779,6 +821,7 @@ struct OrbitPadRootView: View {
     }
 
     private func launch(app: AppItem, itemId: String) {
+        viewModel.selection = nil
         inputLocked = true
         launchingItemId = itemId
 
@@ -876,6 +919,7 @@ struct OrbitPadRootView: View {
         settleGridDragBeforeReset()
         pendingTrash = nil
         trashError = nil
+        viewModel.selection = nil
         viewModel.isEditing = false
         folderTransitionGeneration += 1
         forceCloseFolderState()
@@ -884,6 +928,7 @@ struct OrbitPadRootView: View {
         activePageRenderSet = nil
         dragOffset = 0
         pagerInteraction.horizontalScrollAccumulator = 0
+        pagerInteraction.keyboardTargetPage = nil
         pagerInteraction.pagingResetTask?.cancel()
         postMenuBarOverlayAlpha(LaunchpadBackdrop.baseVeilAlpha, duration: 0)
     }
@@ -901,6 +946,7 @@ struct OrbitPadRootView: View {
         activePageRenderSet = nil
         dragOffset = 0
         pagerInteraction.horizontalScrollAccumulator = 0
+        pagerInteraction.keyboardTargetPage = nil
         pagerInteraction.pagingResetTask?.cancel()
     }
 
@@ -1105,6 +1151,7 @@ private struct GridEdgePagingDropDelegate: DropDelegate {
 
 private final class PagerInteractionState {
     var horizontalScrollAccumulator: CGFloat = 0
+    var keyboardTargetPage: Int?
     var pagingResetTask: Task<Void, Never>?
 
     deinit {
@@ -1421,6 +1468,10 @@ extension Notification.Name {
     static let orbitPadHorizontalScrollEnded = Notification.Name("orbitPadHorizontalScrollEnded")
     static let orbitPadEscape = Notification.Name("orbitPadEscape")
     static let orbitPadFocusSearch = Notification.Name("orbitPadFocusSearch")
+    static let orbitPadBlurSearch = Notification.Name("orbitPadBlurSearch")
+    static let orbitPadActivateSelection = Notification.Name("orbitPadActivateSelection")
+    static let orbitPadMoveFolderSelection = Notification.Name("orbitPadMoveFolderSelection")
+    static let orbitPadActivateFolderSelection = Notification.Name("orbitPadActivateFolderSelection")
     static let orbitPadOpenPanel = Notification.Name("orbitPadOpenPanel")
     static let orbitPadCloseFolderAnimated = Notification.Name("orbitPadCloseFolderAnimated")
     static let orbitPadMenuBarOverlayDimChanged = Notification.Name("orbitPadMenuBarOverlayDimChanged")

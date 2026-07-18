@@ -28,6 +28,7 @@ struct FolderExpansionView: View {
     @State private var contentVisible = false
     @State private var titleVisible = false
     @State private var pressedAppId: String?
+    @State private var selectedAppId: String?
     @State private var draggedAppId: String?
     @State private var ejectionCoordinator = FolderEjectionCoordinator()
     @State private var transitionGeneration = 0
@@ -85,6 +86,13 @@ struct FolderExpansionView: View {
                 folderTitle(panelRect: panelRect, width: metrics.titleWidth)
                     .zIndex(2)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .orbitPadMoveFolderSelection)) { notification in
+                guard let keyCode = notification.object as? Int else { return }
+                moveKeyboardSelection(keyCode: keyCode, columns: metrics.columnCount)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .orbitPadActivateFolderSelection)) { _ in
+                activateKeyboardSelection()
+            }
         }
         .onAppear(perform: beginDetailsPresentation)
         .onChange(of: mode) { _, newMode in
@@ -99,7 +107,13 @@ struct FolderExpansionView: View {
         }
         .onDisappear {
             transitionGeneration += 1
+            selectedAppId = nil
             cancelFolderEjection()
+        }
+        .onChange(of: folder.children.map(\.id)) { _, childIds in
+            if let selectedAppId, !childIds.contains(selectedAppId) {
+                self.selectedAppId = nil
+            }
         }
     }
 
@@ -233,6 +247,10 @@ struct FolderExpansionView: View {
                 .frame(width: metrics.itemWidth)
         }
         .frame(width: metrics.itemWidth, height: metrics.itemHeight)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(selectedAppId == app.id ? Color.white.opacity(0.12) : .clear)
+        )
         .scaleEffect(pressedAppId == app.id ? 0.96 : 1)
         .contentShape(Rectangle())
         .onTapGesture { launch(app) }
@@ -252,6 +270,7 @@ struct FolderExpansionView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(app.displayName)
         .accessibilityHint(settings.format(.appHint, app.displayName))
+        .accessibilityAddTraits(selectedAppId == app.id ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -430,11 +449,43 @@ struct FolderExpansionView: View {
 
     private func launch(_ app: AppItem) {
         guard isInteractive else { return }
+        selectedAppId = nil
         pressedAppId = app.id
         DispatchQueue.main.asyncAfter(deadline: .now() + FolderModeAnimation.folderLaunchDelay) {
             guard pressedAppId == app.id else { return }
             onLaunchApp(app)
         }
+    }
+
+    private func moveKeyboardSelection(keyCode: Int, columns: Int) {
+        guard isInteractive, !folder.children.isEmpty else { return }
+
+        let direction: OrbitPadViewModel.MoveDirection
+        switch keyCode {
+        case 123: direction = .left
+        case 124: direction = .right
+        case 125: direction = .down
+        case 126: direction = .up
+        default: return
+        }
+
+        let currentIndex = selectedAppId.flatMap { selectedId in
+            folder.children.firstIndex(where: { $0.id == selectedId })
+        }
+        guard let nextIndex = OrbitPadViewModel.nextGridItemIndex(
+            current: currentIndex,
+            count: folder.children.count,
+            columns: columns,
+            direction: direction
+        ) else { return }
+        selectedAppId = folder.children[nextIndex].id
+    }
+
+    private func activateKeyboardSelection() {
+        guard isInteractive,
+              let selectedAppId,
+              let app = folder.children.first(where: { $0.id == selectedAppId }) else { return }
+        launch(app)
     }
 
     private func ejectFromFolder(_ childId: String) {

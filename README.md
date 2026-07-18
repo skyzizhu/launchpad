@@ -1,177 +1,161 @@
-# OrbitPad
+# OrbitPad: A Native macOS App Launcher
 
-一个高度还原 macOS Monterey 经典 Launchpad 交互与视觉的原生应用启动器。
-项目代号 **OrbitPad**。原创图标与名称，不使用 Apple 商标、
-Launchpad 名称、火箭图标或系统私有资源。
+[简体中文](README.zh-CN.md) | **English**
 
-平台基线：**macOS 15+**。后续会单独验证并适配 macOS 26+ 的系统行为变化。
+OrbitPad is a fast, native macOS app launcher and application organizer built with SwiftUI and AppKit. It brings a spacious, keyboard-friendly app grid, folders, search, drag-and-drop organization, trackpad gestures, and persistent layouts to macOS 15 and later.
 
-> 注意：本项目读取本机已安装 `.app` 的系统图标用于展示；
-> (`NSWorkspace.shared.icon(forFile:)`) 允许的行为。
+> OrbitPad is an independent project. It is not affiliated with, endorsed by, or distributed by Apple Inc. Apple, macOS, and App Store are trademarks of Apple Inc.
 
----
+![macOS 15+](https://img.shields.io/badge/macOS-15%2B-111111?logo=apple)
+![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)
+![SwiftUI + AppKit](https://img.shields.io/badge/UI-SwiftUI%20%2B%20AppKit-0A84FF)
 
-## A. 架构说明与关键决策
+![OrbitPad app launcher preview](assets/app-store/preview-en-01-home.png)
 
-### 分层
-```
-┌──────────────────────────────────────────────┐
-│  App / Window Layer (AppKit)                 │
-│  main.swift · AppDelegate · OrbitPadPanel    │
-├──────────────────────────────────────────────┤
-│  Presentation Layer (SwiftUI)                │
-│  OrbitPadRootView · PageGridView · AppIcon   │
-│  SearchBarView · PageDotsView · FolderExpand │
-├──────────────────────────────────────────────┤
-│  ViewModel (MainActor, ObservableObject)     │
-│  OrbitPadViewModel                           │
-├──────────────────────────────────────────────┤
-│  Services / Repositories                     │
-│  AppCatalogService · LayoutRepository        │
-│  LauncherService · HotkeyService · IconCache │
-├──────────────────────────────────────────────┤
-│  Models (Codable value types)                │
-│  AppItem · FolderItem · GridItem · Page      │
-│  LayoutState                                 │
-└──────────────────────────────────────────────┘
-```
+## Why OrbitPad?
 
-### 关键决策
+OrbitPad is designed for people who want a visual macOS application launcher without giving up native performance or precise keyboard control. It scans installed `.app` bundles, displays their real icons and localized names, and keeps your custom page and folder layout between launches.
 
-1. **App Sandbox 已关闭**：启动器必须读取 `/Applications` 并启动其他 App，
-   沙盒会拦截。这是 launcher 类应用的常规做法。保留 Hardened Runtime，
-   分发时仍可 notarize。
-2. **背景用 `NSVisualEffectView` 而非截图模糊**：现代 macOS 弱化了
-   `CGWindowListCreateImage` 与 `CGDisplayCreateImage`，改用 ScreenCaptureKit
-   需要权限弹窗，破坏「瞬时打开」体验。改用强材质 `.hudWindow` + 深色遮罩，
-   视觉接近经典 Launchpad 且零权限、零异步。
-3. **拖拽只传 item id**：SwiftUI 的 `.onDrag` payload 只能携带
-   `NSItemProvider`，所以拖拽时只传字符串 id，落到目标后再由 ViewModel 的
-   `locate(:)` 反查原项。这样视图层无状态、ViewModel 单一数据源。
-4. **网格容量由屏幕尺寸解算**：`GridGeometry.resolve(forScreen:)` 根据可见
-   区域面积算出列/行数，保证「大图标 + 大间距」的经典比例，不硬编码分辨率。
-5. **持久化 debounce 400ms**：拖拽过程中频繁改 layout，写入用
-   `Task.sleep` 合并，避免磁盘抖动。
-6. **Hosting view 复用**：`presentPanel` 只在首次创建 `NSHostingView`，之后
-   复用，确保搜索框焦点和动画状态在隐藏/重显之间不丢。
-7. **AppIntent 只做入口**：`OpenOrbitPadIntent` 让系统和 Xcode 元数据提取器
-   有一个真实意图；它只发送显示面板通知，不改变布局状态。
+### Highlights
 
----
+- **Native macOS experience** using SwiftUI, AppKit, Core Animation, and `NSWorkspace`.
+- **Fast app discovery** across system and user Applications folders.
+- **Seven-column, five-row pages** with screen-aware icon and spacing adjustments.
+- **Search and keyboard navigation** with Tab, arrow keys, Return, and Command-based paging.
+- **Trackpad and Magic Mouse paging** with gesture-following horizontal movement.
+- **Drag-and-drop organization** for reordering apps, creating folders, and moving apps in or out of folders.
+- **Persistent layout** stored as debounced Codable JSON.
+- **Multi-display support** that opens OrbitPad on the display where it was invoked.
+- **Accessibility support** including VoiceOver labels and Reduce Motion behavior.
+- **Localized interface** for English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German, and Arabic.
 
-## B. 目录结构
+## Requirements
 
-```
-launchpad/
-├── README.md                         # 本文件
-├── launchpad.xcodeproj/              # Xcode 工程
-└── launchpad/
-    ├── Info.plist                    # LSUIElement=true（无 Dock 图标后台运行）
-    ├── main.swift                    # 手动 NSApplication 入口
-    ├── AppDelegate.swift             # 状态栏 + F4 + 生命周期
-    ├── Assets.xcassets/              # App 图标占位
-    ├── Models/
-    │   ├── AppItem.swift             # 单个应用
-    │   ├── FolderItem.swift          # 文件夹
-    │   ├── GridItem.swift            # enum app/folder
-    │   ├── Page.swift                # 一页
-    │   └── LayoutState.swift         # 顶层持久化结构
-    ├── Services/
-    │   ├── AppCatalogService.swift   # 扫描 /Applications 等
-    │   ├── LayoutRepository.swift    # Application Support/OrbitPad/layout.json
-    │   ├── LauncherService.swift     # 启动/卸载
-    │   ├── HotkeyService.swift       # F4 全局监听
-    │   ├── IconCache.swift           # 图标懒加载缓存
-    │   ├── OrbitPadAppIntent.swift   # 公开 AppIntent：Open OrbitPad
-    │   └── ScreenshotBlurService.swift# 占位（实际用 NSVisualEffectView）
-    ├── Support/
-    │   ├── GridGeometry.swift        # 自适应网格几何
-    │   └── FolderIconComposer.swift  # 文件夹九宫格合成图标
-    ├── ViewModels/
-    │   └── OrbitPadViewModel.swift   # 核心状态机
-    ├── Views/
-    │   ├── OrbitPadRootView.swift    # 根视图 + 分页手势
-    │   ├── PageGridView.swift        # 单页网格 + 拖拽落点
-    │   ├── AppIconView.swift         # 单元：图标 + 名字 + 编辑态
-    │   ├── SearchBarView.swift       # 胶囊搜索框
-    │   ├── PageDotsView.swift        # 底部圆点
-    │   ├── SimulatedDockView.swift   # 原创演示 Dock（默认关闭）
-    │   ├── FolderExpansionView.swift # 文件夹展开
-    │   └── WiggleModifier.swift      # 抖动动画 + Reduce Motion
-    └── Window/
-        ├── OrbitPadPanel.swift       # NSPanel 子类 + 开合动画
-        └── BlurredBackgroundView.swift# NSVisualEffectView 承托层
-```
+- macOS 15 Sequoia or later
+- Xcode 16 or later
+- Swift 5.9 or later
 
----
+The deployment target is macOS 15. Compatibility is also tested against newer macOS releases, including macOS 26.
 
-## C–F. 构建 / 运行 / 测试
+## Build and Run
 
-### 构建
+Clone the repository and open the Xcode project:
+
 ```bash
-cd /Users/skyzizhu/Desktop/AppProject/launchpad
-xcodebuild -project launchpad.xcodeproj -scheme launchpad -configuration Debug build
+git clone https://github.com/skyzizhu/launchpad.git
+cd launchpad
+open launchpad.xcodeproj
 ```
-或用 Xcode 打开 `launchpad.xcodeproj` 按 ⌘R。
 
-要求：Xcode 16+，macOS 15 SDK 或更高。
+Select the `launchpad` scheme and press `Command-R`, or build from Terminal:
 
-### 首次运行
-- 启动后 0.4s 自动弹出面板（首次演示）。
-- 后台异步扫描 `/Applications`、`/System/Applications`、
-  `/System/Applications/Utilities`、`~/Applications`，扫完图标渐次出现。
-- 首次按 F4 会触发系统的「辅助功能 / 输入监控」授权弹窗（全局键监听需要），
-  在系统设置里允许 OrbitPad 即可。
+```bash
+xcodebuild \
+  -project launchpad.xcodeproj \
+  -scheme launchpad \
+  -configuration Debug \
+  build
+```
 
-### 快捷键
-| 键 | 行为 |
+OrbitPad scans these locations asynchronously:
+
+```text
+/Applications
+/System/Applications
+/System/Applications/Utilities
+~/Applications
+```
+
+## Keyboard and Gestures
+
+| Input | Action |
 |---|---|
-| F4 | 显示/隐藏面板（默认，可在 HotkeyService 改） |
-| Esc | 关文件夹 → 清搜索 → 关面板（逐级） |
-| ← → | 翻页 |
-| ↑ ↓ ← →（搜索态） | 切换高亮 |
-| Return | 启动当前选中项；搜索态默认启动第一项 |
-| Cmd+F | 聚焦搜索框 |
-| Option | 进入编辑态（抖动） |
+| Configured global shortcut | Show or hide OrbitPad |
+| `Escape` | Close a dialog or folder, clear search, then hide OrbitPad |
+| Arrow keys | Move the current selection |
+| `Return` | Open the selected app or folder |
+| `Tab` / `Shift-Tab` | Move through search results |
+| `Command-F` | Focus search |
+| `Command-Left` / `Command-Right` | Move between pages |
+| `Option` | Enter edit mode |
+| Horizontal trackpad or Magic Mouse gesture | Follow and settle between pages |
 
-### 状态栏菜单
-- **Open OrbitPad**：显示或隐藏面板。
-- **Demo Dock**：开启原创模拟 Dock，仅用于截图或 Demo；默认关闭，不替代系统 Dock。
-- **Quit OrbitPad**：退出应用。
+Global shortcuts and gestures can be configured in **Settings → Shortcuts & Gestures**. Some global input features require Accessibility permission.
 
-### 数据存储
-`~/Library/Application Support/OrbitPad/layout.json`（Codable JSON）。
-删掉该文件即重置布局。
+## App Organization
 
-### 测试清单（人工验证）
-- [ ] **扫描**：面板出现真实 /Applications 图标，按名排序。
-- [ ] **启动**：单击图标，对应 App 启动，面板隐藏。
-- [ ] **分页**：图标多于一页容量时出现底部圆点；左右滑/方向键/点圆点都能翻页；
-      松手吸附整页（paging，不是按像素滑）。
-- [ ] **搜索**：键入即时过滤；方向键切换高亮；Return 启动当前项；
-      Esc 清搜索、再 Esc 关面板。
-- [ ] **拖拽**：长按图标拖到另一图标上停留 → 合并成文件夹；
-      文件夹内拖出只剩一个 → 自动解散。
-- [ ] **文件夹**：点文件夹展开，点标题可改名，点外部/Esc 关闭。
-- [ ] **右键菜单**：Open、Show in Finder、Remove from OrbitPad 可用。
-- [ ] **删除确认**：编辑态非系统 app 左上角 X 会先确认 Move to Trash。
-- [ ] **持久化**：重排后退出再开，布局保留。
-- [ ] **多显示器**：按鼠标所在屏幕显示面板。
-- [ ] **Reduce Motion**：系统设置开启后，抖动与弹簧改为淡入淡出。
-- [ ] **缺失应用**：手动删一个 app，重启 OrbitPad，该位置 30 天内保留，
-      一轮刷新后自动清理。
+- Drag an app over another app and hold briefly to create a folder.
+- Drag an app onto an existing folder to add it.
+- Drag a folder app outside the expanded panel and hold briefly to return it to the main grid.
+- Move apps across pages by dragging toward a page edge.
+- Rename a folder by clicking its title while the folder is open.
+- Custom ordering is persisted and does not revert after a background catalog refresh.
 
-### 已知限制
-- 全局快捷键默认 F4；自定义快捷键 UI 暂未做面板，需改 `HotkeyService`。
-- 拖拽到屏幕左右边缘自动翻页（500ms）尚未实现；同页拖拽与跨页移动可用。
-- 截图模糊因系统 API 弃用改用 `NSVisualEffectView`，纯色桌面背景下
-  可能不如真版 Launchpad 那样能看到桌面内容透出。
+## Data and Privacy
 
----
+OrbitPad works locally. It reads installed application bundle metadata and icons, then stores layout data at:
 
-## G. 后续可选增强
-- iCloud 同步 `layout.json`（用 `NSMetadataQuery`）。
-- 导入旧 Launchpad 排列（解析 `com.apple.dock.launchpad` 的 sqlite，仅本地）。
-- 快捷分组：多选拖入文件夹。
-- 可配置网格密度（设置面板）。
-- ScreenCaptureKit 截图模糊作为可选画质开关。
+```text
+~/Library/Application Support/OrbitPad/layout.json
+```
+
+The project does not require an account or upload the application catalog. Deleting `layout.json` resets the arrangement on the next launch.
+
+## Architecture
+
+```text
+AppKit application and panel lifecycle
+              │
+SwiftUI presentation and interaction layer
+              │
+OrbitPadViewModel (@MainActor, ObservableObject)
+              │
+Catalog, layout, launch, icon, hotkey, and gesture services
+              │
+Codable models and JSON repository
+```
+
+Key components:
+
+- `AppDelegate` coordinates lifecycle, menu bar, Dock entry, global input, and panel presentation.
+- `OrbitPadPanel` owns the borderless overlay window and show/hide transitions.
+- `OrbitPadRootView` manages paging, search, folder mode, keyboard navigation, and drag sessions.
+- `OrbitPadViewModel` is the source of truth for pages, folders, selection, and persistence.
+- `AppCatalogService` scans applications away from the main thread.
+- `LayoutRepository` debounces writes to the Codable JSON layout.
+- `IconCache` lazily loads and prewarms app and folder icons.
+
+## Testing
+
+Run the macOS unit tests with:
+
+```bash
+xcodebuild \
+  -project launchpad.xcodeproj \
+  -scheme launchpad \
+  -destination 'platform=macOS' \
+  -only-testing:launchpadTests \
+  test
+```
+
+Before a release, verify application scanning, launching, paging, search, drag reordering, folder creation, folder ejection, persistence, multiple displays, localized names, keyboard control, and Reduce Motion.
+
+## Distribution Note
+
+The development build currently contains optional integrations that are unsuitable for Mac App Store review, including private Dock and trackpad hooks, and it reads application bundles outside an App Sandbox container. A Mac App Store build must remove private API usage and be reviewed against the current sandbox and entitlement requirements. A separately distributed, notarized build may retain capabilities that comply with Apple’s Developer ID rules.
+
+## Roadmap
+
+- Optional iCloud layout synchronization
+- Import and export of user-created OrbitPad layouts
+- Configurable grid density
+- Smart grouping and suggested folders
+- Additional keyboard customization
+
+## Contributing
+
+Issues and focused pull requests are welcome. Please describe the macOS version, display configuration, input device, reproduction steps, and expected behavior when reporting interaction bugs.
+
+## Name and Assets
+
+The OrbitPad name, icon, and visual assets are original project assets. Installed application icons remain the property of their respective owners and are shown only as local launcher content.

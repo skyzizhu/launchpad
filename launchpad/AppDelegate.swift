@@ -9,6 +9,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 // NOTE: This type is instantiated manually in main.swift (we removed the
 // storyboard, so `@main`/NSApplicationMain would not wire up the delegate on
@@ -37,8 +38,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingPresentAfterBootstrap = false
     private var hasPresentedPanel = false
     private var settingsCancellable: AnyCancellable?
+    private var statusItemVisibilityCancellable: AnyCancellable?
     private var settingsRefreshScheduled = false
     private let menuBarCoverOverlap: CGFloat = 8
+    private var settingsMenuItem: NSMenuItem?
+    private var windowMenuItem: NSMenuItem?
+    private var closeWindowMenuItem: NSMenuItem?
+    private var quitMenuItem: NSMenuItem?
+
+    private lazy var settingsActions = SettingsActions(
+        refreshApplications: { [weak self] in
+            guard let self else { return false }
+            await self.viewModel.refreshCatalog(force: true)
+            return true
+        },
+        resetLayout: { [weak self] in
+            guard let self else { return false }
+            try await self.viewModel.resetToDefaultLayout()
+            return true
+        },
+        revealLayoutFile: { [weak self] in
+            guard let self else { return false }
+            let url = await self.viewModel.layoutFileURL()
+            let target = FileManager.default.fileExists(atPath: url.path)
+                ? url
+                : url.deletingLastPathComponent()
+            NSWorkspace.shared.activateFileViewerSelecting([target])
+            return true
+        },
+        exportLayout: { [weak self] in
+            try await self?.exportLayoutFromSettings() ?? false
+        },
+        importLayout: { [weak self] in
+            try await self?.importLayoutFromSettings() ?? false
+        }
+    )
 
     /// Diagnostic logger: writes to ~/Library/Logs/OrbitPad.log AND stderr, so
     /// output is visible whether launched via Xcode, `open`, or the binary.
@@ -67,22 +101,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         log("🟢 applicationDidFinishLaunching")
         UserDefaults.standard.removeObject(forKey: "OrbitPad.demoDockEnabled")
-        installStatusItem()
+        let dockPinningResult = DockPinningService.shared.ensureCurrentApplicationIsPinned()
+        log("🟣 Dock pinning: \(dockPinningResult)")
+        installMainMenu()
+        updateStatusItemVisibility(settings.showMenuBarIcon)
         installSettingsObservation()
         installKeyForwarding()
         installNotifications()
         installApplicationDirectoryMonitor()
 
+        HotkeyService.shared.onDiagnostic = { [weak self] message in
+            self?.log("⌨️ \(message)")
+        }
         HotkeyService.shared.onToggle = { [weak self] in self?.togglePanel() }
-        HotkeyService.shared.start(initial: settings.hotkeyPreset.hotkey)
+        HotkeyService.shared.start(initial: settings.activeHotkey)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.settings.refreshGlobalShortcutPermissions(rebuildEventTap: true)
+        }
         TrackpadGestureService.shared.onAction = { [weak self] action in
             guard let self else { return }
             switch action {
             case .toggle:
                 togglePanel()
             case .show:
+                guard !panel.isVisible || panel.isClosing else { return }
                 presentPanel()
             case .hide:
+                pendingPresentAfterBootstrap = false
+                guard panel.isVisible || panel.isOpenAnimating else { return }
                 dismissPanel()
             }
         }
@@ -123,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let monitor = flagsMonitor { NSEvent.removeMonitor(monitor) }
         if let monitor = statusMenuMonitor { NSEvent.removeMonitor(monitor) }
         settingsCancellable?.cancel()
+        statusItemVisibilityCancellable?.cancel()
         appDirectoryMonitor.stop()
     }
 
@@ -133,21 +180,102 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        guard settingsWindow?.isVisible == true else { return }
         settings.refreshGlobalShortcutPermissions(rebuildEventTap: true)
+        settings.refreshSystemTrackpadGestureConflict()
+        if settingsWindow?.isVisible == true {
+            settings.refreshLaunchAtLoginStatus()
+        }
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
-    // Dock click reopens the panel.
+    // Treat the Dock tile as the same toggle entry point as the global shortcut.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        presentPanel()
+        togglePanel()
         return true
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+
+        let openItem = NSMenuItem(
+            title: settings.text(.openOrbitPad),
+            action: #selector(presentPanel),
+            keyEquivalent: ""
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+
+        let settingsItem = NSMenuItem(
+            title: settings.text(.settings),
+            action: #selector(showSettingsWindow),
+            keyEquivalent: ""
+        )
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(
+            title: settings.text(.quit),
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: ""
+        )
+        quitItem.target = NSApp
+        menu.addItem(quitItem)
+        return menu
+    }
+
+    private func installMainMenu() {
+        let mainMenu = NSMenu()
+
+        let applicationMenuItem = NSMenuItem(title: "OrbitPad", action: nil, keyEquivalent: "")
+        let applicationMenu = NSMenu()
+        let settingsItem = NSMenuItem(
+            title: settings.text(.settings),
+            action: #selector(showSettingsWindow),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        applicationMenu.addItem(settingsItem)
+        applicationMenu.addItem(.separator())
+
+        let quitItem = NSMenuItem(
+            title: settings.text(.quit),
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        )
+        quitItem.target = NSApp
+        applicationMenu.addItem(quitItem)
+        applicationMenuItem.submenu = applicationMenu
+        mainMenu.addItem(applicationMenuItem)
+
+        let windowMenuItem = NSMenuItem(
+            title: settings.text(.window),
+            action: nil,
+            keyEquivalent: ""
+        )
+        let windowMenu = NSMenu(title: settings.text(.window))
+        let closeItem = NSMenuItem(
+            title: settings.text(.closeWindow),
+            action: #selector(NSWindow.performClose(_:)),
+            keyEquivalent: "w"
+        )
+        windowMenu.addItem(closeItem)
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        settingsMenuItem = settingsItem
+        self.windowMenuItem = windowMenuItem
+        closeWindowMenuItem = closeItem
+        quitMenuItem = quitItem
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
     }
 
     // MARK: - Status item
 
     private func installStatusItem() {
+        guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let button = item.button
         button?.image = NSImage(
@@ -160,6 +288,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
 
         statusItem = item
+    }
+
+    private func updateStatusItemVisibility(_ isVisible: Bool) {
+        if isVisible {
+            installStatusItem()
+            return
+        }
+
+        hideStatusMenu()
+        guard let statusItem else { return }
+        NSStatusBar.system.removeStatusItem(statusItem)
+        self.statusItem = nil
     }
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
@@ -252,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showSettingsWindow() {
         settings.refreshLaunchAtLoginStatus()
+        settings.refreshSystemTrackpadGestureConflict()
         settings.refreshGlobalShortcutPermissions(rebuildEventTap: true)
         if let settingsWindow {
             refreshLocalizedChrome()
@@ -261,7 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 570),
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -269,9 +410,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.title = settings.text(.settingsTitle)
         window.appearance = settings.theme.appearance
         window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 760, height: 560)
         window.center()
         window.contentView = NSHostingView(
-            rootView: SettingsView(settings: settings)
+            rootView: SettingsView(settings: settings, actions: settingsActions)
                 .environmentObject(settings)
                 .environment(\.layoutDirection, settings.layoutDirection)
                 .environment(\.locale, settings.locale)
@@ -283,10 +425,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private func exportLayoutFromSettings() async throws -> Bool {
+        guard let settingsWindow else { return false }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "OrbitPad Layout.json"
+        panel.canCreateDirectories = true
+
+        guard await beginSheet(panel, for: settingsWindow) == .OK,
+              let destination = panel.url else { return false }
+        try viewModel.exportLayoutData().write(to: destination, options: .atomic)
+        return true
+    }
+
+    private func importLayoutFromSettings() async throws -> Bool {
+        guard let settingsWindow else { return false }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+
+        guard await beginSheet(panel, for: settingsWindow) == .OK,
+              let source = panel.url else { return false }
+        let data = try Data(contentsOf: source)
+        try await viewModel.importLayoutData(data)
+        return true
+    }
+
+    private func beginSheet(
+        _ panel: NSSavePanel,
+        for window: NSWindow
+    ) async -> NSApplication.ModalResponse {
+        await withCheckedContinuation { continuation in
+            panel.beginSheetModal(for: window) { response in
+                continuation.resume(returning: response)
+            }
+        }
+    }
+
     // MARK: - Panel
 
     @objc func togglePanel() {
-        if panel.isVisible {
+        if panel.isClosing {
+            presentPanel()
+        } else if panel.isVisible || panel.isOpenAnimating {
             dismissPanel()
         } else {
             presentPanel()
@@ -492,13 +674,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleKeyEvent(_ event: NSEvent) -> Bool {
+        if event.keyCode == 13,
+           event.modifierFlags.contains(.command),
+           settingsWindow?.isKeyWindow == true {
+            settingsWindow?.performClose(nil)
+            return true
+        }
+
         if event.modifierFlags.contains(.command),
            event.charactersIgnoringModifiers?.lowercased() == "f" {
             NotificationCenter.default.post(name: .orbitPadFocusSearch, object: nil)
             return true
         }
 
+        if event.keyCode == 48,
+           panel.isVisible,
+           viewModel.openFolder == nil,
+           !viewModel.searchQuery.isEmpty,
+           event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+            viewModel.advanceSearchSelection(reverse: event.modifierFlags.contains(.shift))
+            return true
+        }
+
         let textInputActive = isTextInputActive(in: event.window)
+        if panel.isVisible,
+           viewModel.openFolder != nil,
+           !textInputActive {
+            switch event.keyCode {
+            case 36:
+                NotificationCenter.default.post(name: .orbitPadActivateFolderSelection, object: nil)
+                return true
+            case 48:
+                return true
+            case 123, 124, 125, 126:
+                NotificationCenter.default.post(
+                    name: .orbitPadMoveFolderSelection,
+                    object: Int(event.keyCode)
+                )
+                return true
+            default:
+                break
+            }
+        }
+
+        if event.keyCode == 48,
+           panel.isVisible,
+           viewModel.searchQuery.isEmpty,
+           viewModel.openFolder == nil,
+           event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+            NotificationCenter.default.post(
+                name: textInputActive ? .orbitPadBlurSearch : .orbitPadFocusSearch,
+                object: nil
+            )
+            return true
+        }
+
+        if panel.isVisible,
+           !textInputActive,
+           viewModel.searchQuery.isEmpty,
+           viewModel.openFolder == nil,
+           event.modifierFlags.contains(.command),
+           event.modifierFlags.intersection([.option, .control, .shift]).isEmpty {
+            switch event.keyCode {
+            case 123:
+                NotificationCenter.default.post(name: .orbitPadPageLeft, object: nil)
+                return true
+            case 124:
+                NotificationCenter.default.post(name: .orbitPadPageRight, object: nil)
+                return true
+            default:
+                break
+            }
+        }
+
         if textInputActive, event.modifierFlags.contains(.command) {
             return false
         }
@@ -509,37 +757,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return true
 
         case 36:
-            guard !textInputActive else { return false }
-            viewModel.launchSelected()
-            if viewModel.selectedItem?.app != nil {
-                dismissPanel()
+            if panel.isVisible,
+               viewModel.openFolder == nil,
+               !viewModel.searchQuery.isEmpty {
+                guard viewModel.selection != nil else { return true }
+                NotificationCenter.default.post(name: .orbitPadActivateSelection, object: nil)
+                return true
             }
+            guard !textInputActive else { return false }
+            guard viewModel.selection != nil else { return true }
+            NotificationCenter.default.post(name: .orbitPadActivateSelection, object: nil)
             return true
 
         case 123:
-            guard !textInputActive else { return false }
-            if viewModel.searchQuery.isEmpty {
-                NotificationCenter.default.post(name: .orbitPadPageLeft, object: nil)
-            } else {
+            if viewModel.openFolder == nil, !viewModel.searchQuery.isEmpty {
                 viewModel.moveSelection(direction: .left)
+                return true
             }
+            guard !textInputActive else { return false }
+            viewModel.moveSelection(direction: .left)
             return true
 
         case 124:
-            guard !textInputActive else { return false }
-            if viewModel.searchQuery.isEmpty {
-                NotificationCenter.default.post(name: .orbitPadPageRight, object: nil)
-            } else {
+            if viewModel.openFolder == nil, !viewModel.searchQuery.isEmpty {
                 viewModel.moveSelection(direction: .right)
+                return true
             }
+            guard !textInputActive else { return false }
+            viewModel.moveSelection(direction: .right)
             return true
 
         case 125:
+            if viewModel.openFolder == nil, !viewModel.searchQuery.isEmpty {
+                viewModel.moveSelection(direction: .down)
+                return true
+            }
             guard !textInputActive else { return false }
             viewModel.moveSelection(direction: .down)
             return true
 
         case 126:
+            if viewModel.openFolder == nil, !viewModel.searchQuery.isEmpty {
+                viewModel.moveSelection(direction: .up)
+                return true
+            }
             guard !textInputActive else { return false }
             viewModel.moveSelection(direction: .up)
             return true
@@ -612,6 +873,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _, _, _ in
                 self?.scheduleLocalizedChromeRefresh()
             }
+
+        statusItemVisibilityCancellable = settings.$showMenuBarIcon
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] isVisible in
+                self?.updateStatusItemVisibility(isVisible)
+            }
     }
 
     private func scheduleLocalizedChromeRefresh() {
@@ -626,6 +895,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refreshLocalizedChrome() {
         settingsWindow?.title = settings.text(.settingsTitle)
+        settingsMenuItem?.title = settings.text(.settings)
+        windowMenuItem?.title = settings.text(.window)
+        closeWindowMenuItem?.title = settings.text(.closeWindow)
+        quitMenuItem?.title = settings.text(.quit)
+        NSApp.windowsMenu?.title = settings.text(.window)
         let appearance = settings.theme.appearance
         settingsWindow?.appearance = appearance
         statusMenuWindow?.appearance = appearance

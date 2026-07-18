@@ -14,7 +14,9 @@ private func runOrbitPad() {
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
-    app.setActivationPolicy(.accessory)   // no Dock icon; status-item only
+    // The persistent Dock tile is a launcher; the long-running process stays
+    // a UIElement so macOS does not draw a running indicator below that tile.
+    app.setActivationPolicy(.accessory)
     app.run()
 }
 

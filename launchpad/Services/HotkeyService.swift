@@ -20,6 +20,49 @@ struct Hotkey: Codable, Equatable {
 
     /// Default F4 (Launchpad key on Apple keyboards).
     static let defaultF4 = Hotkey(keyCode: 0x76, modifiers: 0)
+
+    var displayName: String {
+        var parts = [String]()
+        if modifiers & 0x1000 != 0 { parts.append("⌃") }
+        if modifiers & 0x0800 != 0 { parts.append("⌥") }
+        if modifiers & 0x0200 != 0 { parts.append("⇧") }
+        if modifiers & 0x0100 != 0 { parts.append("⌘") }
+        parts.append(Self.keyName(for: keyCode))
+        return parts.joined()
+    }
+
+    var isLikelySystemShortcut: Bool {
+        let command = modifiers & 0x0100 != 0
+        let control = modifiers & 0x1000 != 0
+        let option = modifiers & 0x0800 != 0
+
+        if keyCode == 0x31, command || control { return true }
+        if keyCode == 0x30, command { return true }
+        if keyCode == 0x32, command { return true }
+        if command, [0x0C, 0x0D, 0x04, 0x2E].contains(keyCode) { return true }
+        return option && command && keyCode == 0x31
+    }
+
+    private static func keyName(for keyCode: UInt32) -> String {
+        let names: [UInt32: String] = [
+            0x00: "A", 0x01: "S", 0x02: "D", 0x03: "F", 0x04: "H",
+            0x05: "G", 0x06: "Z", 0x07: "X", 0x08: "C", 0x09: "V",
+            0x0B: "B", 0x0C: "Q", 0x0D: "W", 0x0E: "E", 0x0F: "R",
+            0x10: "Y", 0x11: "T", 0x12: "1", 0x13: "2", 0x14: "3",
+            0x15: "4", 0x16: "6", 0x17: "5", 0x18: "=", 0x19: "9",
+            0x1A: "7", 0x1B: "-", 0x1C: "8", 0x1D: "0", 0x1E: "]",
+            0x1F: "O", 0x20: "U", 0x21: "[", 0x22: "I", 0x23: "P",
+            0x25: "L", 0x26: "J", 0x27: "'", 0x28: "K", 0x29: ";",
+            0x2A: "\\", 0x2B: ",", 0x2C: "/", 0x2D: "N", 0x2E: "M",
+            0x24: "↩", 0x2F: ".", 0x30: "Tab", 0x31: "Space",
+            0x32: "`", 0x33: "⌫", 0x35: "Esc",
+            0x7B: "←", 0x7C: "→", 0x7D: "↓", 0x7E: "↑",
+            0x7A: "F1", 0x78: "F2", 0x63: "F3", 0x76: "F4",
+            0x60: "F5", 0x61: "F6", 0x62: "F7", 0x64: "F8",
+            0x65: "F9", 0x6D: "F10", 0x67: "F11", 0x6F: "F12"
+        ]
+        return names[keyCode] ?? String(format: "Key %u", keyCode)
+    }
 }
 
 final class HotkeyService {
@@ -31,20 +74,21 @@ final class HotkeyService {
     }
 
     var onToggle: (() -> Void)?
+    var onDiagnostic: ((String) -> Void)?
 
     private var localMonitor: Any?
     private var globalMonitor: Any?
     private var eventTap: CFMachPort?
     private var eventTapSource: CFRunLoopSource?
     private var current: Hotkey?
+    private var lastToggleUptime: TimeInterval = -.infinity
 
     /// `NX_KEYTYPE_LAUNCH_PANEL` from the public IOKit hidsystem headers.
     /// Apple keyboards can emit this consumer-key event instead of a normal
     /// F4 keyDown when the top row controls system features.
-    private let launchPanelKeyType = 13
     private let auxiliaryControlButtonsSubtype: Int16 = 8
-    private let specialKeyDownState = 0x0A
     private let systemDefinedCGEventRawValue: UInt32 = 14
+    private let duplicateTriggerSuppressionInterval: TimeInterval = 0.08
 
     private init() {}
 
@@ -57,11 +101,8 @@ final class HotkeyService {
             matching: [.keyDown, .systemDefined]
         ) { [weak self] event in
             guard let self else { return event }
-            if event.type == .systemDefined, self.eventTap == nil {
-                return event
-            }
             if self.matchesAny(event) {
-                self.onToggle?()
+                self.requestToggle()
                 return nil // swallow
             }
             return event
@@ -70,11 +111,8 @@ final class HotkeyService {
             matching: [.keyDown, .systemDefined]
         ) { [weak self] event in
             guard let self else { return }
-            if event.type == .systemDefined, self.eventTap == nil {
-                return
-            }
             if self.matchesAny(event) {
-                DispatchQueue.main.async { self.onToggle?() }
+                self.requestToggle()
             }
         }
     }
@@ -103,9 +141,8 @@ final class HotkeyService {
     }
 
     var canOverrideSystemShortcut: Bool {
-        permissionState == .granted
-            && accessibilityPermissionState == .granted
-            && eventTap != nil
+        accessibilityPermissionState == .granted
+            && eventTap.map { CGEvent.tapIsEnabled(tap: $0) } == true
     }
 
     /// Called only from an explicit settings action. Requesting access during
@@ -129,7 +166,13 @@ final class HotkeyService {
 
     private func rebuildEventTap() {
         destroyEventTap()
-        guard current != nil else { return }
+        guard let current else {
+            onDiagnostic?("event tap disabled: no shortcut selected")
+            return
+        }
+        onDiagnostic?(
+            "rebuilding event tap for \(current.displayName); accessibility=\(AXIsProcessTrusted()), inputMonitoring=\(CGPreflightListenEventAccess())"
+        )
 
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
             | CGEventMask(1 << systemDefinedCGEventRawValue)
@@ -144,14 +187,23 @@ final class HotkeyService {
                 return Unmanaged.passUnretained(event)
             }
 
-            guard (type == .keyDown || type.rawValue == service.systemDefinedCGEventRawValue),
-                  service.matchesAny(event) else {
+            let isRelevantType = type == .keyDown || type.rawValue == service.systemDefinedCGEventRawValue
+            let matched = isRelevantType && service.matchesAny(event)
+            if service.current == .defaultF4,
+               type.rawValue == service.systemDefinedCGEventRawValue,
+               let nsEvent = NSEvent(cgEvent: event),
+               nsEvent.subtype.rawValue == service.auxiliaryControlButtonsSubtype {
+                service.onDiagnostic?(
+                    "system-defined key: subtype=\(nsEvent.subtype.rawValue), data1=\(nsEvent.data1), matched=\(matched)"
+                )
+            }
+
+            guard matched else {
                 return Unmanaged.passUnretained(event)
             }
 
-            DispatchQueue.main.async {
-                service.onToggle?()
-            }
+            service.onDiagnostic?("captured \(service.current?.displayName ?? "shortcut")")
+            service.requestToggle()
             return nil
         }
 
@@ -166,11 +218,13 @@ final class HotkeyService {
             callback: callback,
             userInfo: userInfo
         ) else {
+            onDiagnostic?("event tap creation failed")
             return
         }
 
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
             CFMachPortInvalidate(tap)
+            onDiagnostic?("event tap run-loop source creation failed")
             return
         }
 
@@ -178,6 +232,7 @@ final class HotkeyService {
         eventTapSource = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        onDiagnostic?("event tap active=\(CGEvent.tapIsEnabled(tap: tap))")
     }
 
     private func destroyEventTap() {
@@ -239,19 +294,40 @@ final class HotkeyService {
     }
 
     private func matchesLaunchPanelKey(_ event: NSEvent) -> Bool {
-        guard current == .defaultF4,
-              event.type == .systemDefined,
-              event.subtype.rawValue == auxiliaryControlButtonsSubtype else {
-            return false
-        }
+        event.type == .systemDefined && Self.matchesLaunchPanelKey(
+            current: current,
+            subtype: event.subtype.rawValue,
+            data: event.data1
+        )
+    }
 
-        let data = event.data1
+    static func matchesLaunchPanelKey(
+        current: Hotkey?,
+        subtype: Int16,
+        data: Int
+    ) -> Bool {
+        guard current == .defaultF4, subtype == 8 else { return false }
         let keyType = (data & 0xFFFF_0000) >> 16
         let keyState = (data & 0x0000_FF00) >> 8
         let isRepeat = (data & 0x1) != 0
-        return keyType == launchPanelKeyType
-            && keyState == specialKeyDownState
+        // NX_KEYTYPE_LAUNCH_PANEL is 13. Key type 4 is Caps Lock, so accepting
+        // it here would make the configured F4 shortcut toggle on case changes.
+        return keyType == 13
+            && keyState == 0x0A
             && !isRepeat
+    }
+
+    private func requestToggle() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - self.lastToggleUptime >= self.duplicateTriggerSuppressionInterval else {
+                self.onDiagnostic?("ignored duplicate \(self.current?.displayName ?? "shortcut") event")
+                return
+            }
+            self.lastToggleUptime = now
+            self.onToggle?()
+        }
     }
 
     private func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {

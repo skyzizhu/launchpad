@@ -14,9 +14,9 @@ import Foundation
 
 enum TrackpadGesturePreset: String, CaseIterable, Identifiable, Sendable {
     case disabled
+    case fourFingerPinch
     case threeFingerTap
     case fourFingerTap
-    case fourFingerPinch
 
     var id: String { rawValue }
 }
@@ -25,6 +25,31 @@ enum TrackpadGestureAction: Equatable, Sendable {
     case toggle
     case show
     case hide
+}
+
+enum SystemTrackpadGesturePreferences {
+    private static let appsPinchKey = "TrackpadFourFingerPinchGesture"
+    private static let preferenceDomains = [
+        "com.apple.AppleMultitouchTrackpad",
+        "com.apple.driver.AppleBluetoothMultitouch.trackpad"
+    ]
+
+    static func isAppsPinchGestureEnabled() -> Bool {
+        isAppsPinchGestureEnabled(
+            values: preferenceDomains.compactMap { preferenceValue(in: $0) }
+        )
+    }
+
+    static func isAppsPinchGestureEnabled(values: [Int]) -> Bool {
+        values.contains { $0 != 0 }
+    }
+
+    private static func preferenceValue(in domain: String) -> Int? {
+        let applicationID = domain as CFString
+        CFPreferencesAppSynchronize(applicationID)
+        return (CFPreferencesCopyAppValue(appsPinchKey as CFString, applicationID) as? NSNumber)?
+            .intValue
+    }
 }
 
 final class TrackpadGestureService: @unchecked Sendable {

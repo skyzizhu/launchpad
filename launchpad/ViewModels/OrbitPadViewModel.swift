@@ -11,6 +11,17 @@ import Combine
 import Foundation
 import OSLog
 
+enum LayoutTransferError: LocalizedError {
+    case unsupportedVersion(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedVersion(let version):
+            return "This layout was created by a newer OrbitPad version (schema \(version))."
+        }
+    }
+}
+
 @MainActor
 final class OrbitPadViewModel: ObservableObject {
 
@@ -91,6 +102,59 @@ final class OrbitPadViewModel: ObservableObject {
         if !searchQuery.isEmpty {
             updateSearch()
         }
+    }
+
+    func resetToDefaultLayout() async throws {
+        let snapshot: AppCatalogSnapshot
+        if let latestSnapshot {
+            snapshot = latestSnapshot
+        } else {
+            snapshot = await catalog.scan()
+            latestSnapshot = snapshot
+            lastCatalogRefreshAt = Date()
+        }
+
+        catalogById = snapshot.apps
+        layout = .empty
+        resetTransientState()
+        buildInitialLayout(from: snapshot)
+        try await repository.saveImmediately(layout)
+    }
+
+    func exportLayoutData() throws -> Data {
+        var snapshot = layout
+        snapshot.version = LayoutState.currentVersion
+        snapshot.pages = pages
+        snapshot.lastSelectedPage = currentPage
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(snapshot)
+    }
+
+    func importLayoutData(_ data: Data) async throws {
+        let decoded = try JSONDecoder().decode(LayoutState.self, from: data)
+        guard decoded.version <= LayoutState.currentVersion else {
+            throw LayoutTransferError.unsupportedVersion(decoded.version)
+        }
+
+        layout = sanitizedImportedLayout(decoded)
+        pages = layout.pages
+        resetTransientState(keepPages: true)
+        currentPage = min(layout.lastSelectedPage, max(0, pages.count - 1))
+
+        if let latestSnapshot {
+            catalogById = latestSnapshot.apps
+            merge(scan: latestSnapshot)
+        } else {
+            normalizePagesToCurrentCapacity()
+            commitLayout()
+        }
+        try await repository.saveImmediately(layout)
+    }
+
+    func layoutFileURL() async -> URL {
+        await repository.location()
     }
 
     // MARK: - Scan merge
@@ -200,6 +264,56 @@ final class OrbitPadViewModel: ObservableObject {
         commitLayout()
     }
 
+    private func resetTransientState(keepPages: Bool = false) {
+        if !keepPages { pages = [] }
+        currentPage = 0
+        searchQuery = ""
+        searchResults = []
+        isEditing = false
+        openFolder = nil
+        selection = nil
+        clearReorderTransaction()
+    }
+
+    private func sanitizedImportedLayout(_ imported: LayoutState) -> LayoutState {
+        var seenAppIds = Set<String>()
+        var seenFolderIds = Set<UUID>()
+        var seenPageIds = Set<UUID>()
+        var pages = imported.pages.map { page in
+            let items = page.items.compactMap { item -> GridItem? in
+                switch item {
+                case .app(let app):
+                    guard seenAppIds.insert(app.id).inserted else { return nil }
+                    return .app(app)
+                case .folder(var folder):
+                    if !seenFolderIds.insert(folder.id).inserted {
+                        folder.id = UUID()
+                        seenFolderIds.insert(folder.id)
+                    }
+                    folder.children = Array(folder.children.prefix(FolderItem.maxChildren)).filter {
+                        seenAppIds.insert($0.id).inserted
+                    }
+                    if folder.children.count == 1, let child = folder.children.first {
+                        return .app(child)
+                    }
+                    return folder.children.isEmpty ? nil : .folder(folder)
+                }
+            }
+            let pageId = seenPageIds.insert(page.id).inserted ? page.id : UUID()
+            seenPageIds.insert(pageId)
+            return Page(id: pageId, items: items)
+        }
+        pages.removeAll(where: { $0.items.isEmpty })
+        if pages.isEmpty { pages = [Page()] }
+
+        return LayoutState(
+            version: LayoutState.currentVersion,
+            pages: pages,
+            hiddenBundleIdentifiers: imported.hiddenBundleIdentifiers,
+            lastSelectedPage: min(imported.lastSelectedPage, max(0, pages.count - 1))
+        )
+    }
+
     private func initialLayoutSort(_ lhs: GridItem, _ rhs: GridItem) -> Bool {
         let left = Self.initialLayoutSortKey(lhs.displayName)
         let right = Self.initialLayoutSortKey(rhs.displayName)
@@ -290,7 +404,7 @@ final class OrbitPadViewModel: ObservableObject {
     }
 
     var selectedItem: GridItem? {
-        guard let selection else { return searchResults.first }
+        guard let selection else { return nil }
         if searchQuery.isEmpty {
             return pages[safe: selection.section]?.items[safe: selection.item]
         }
@@ -302,6 +416,17 @@ final class OrbitPadViewModel: ObservableObject {
         guard currentPage != bounded else { return }
         currentPage = bounded
         commitSelectedPage()
+    }
+
+    nonisolated static func keyboardPageTarget(
+        currentPage: Int,
+        pendingTarget: Int?,
+        pageCount: Int,
+        step: Int
+    ) -> Int {
+        guard pageCount > 0 else { return 0 }
+        let base = pendingTarget ?? currentPage
+        return min(max(0, base + step), pageCount - 1)
     }
 
     // MARK: - Geometry
@@ -322,6 +447,7 @@ final class OrbitPadViewModel: ObservableObject {
         let q = Self.normalizedSearchText(searchQuery)
         guard !q.isEmpty else {
             searchResults = []
+            selection = nil
             return
         }
         // Gather all loose apps and folders, search both.
@@ -341,7 +467,7 @@ final class OrbitPadViewModel: ObservableObject {
         // Dedupe by id.
         var seen = Set<String>()
         searchResults = results.filter { seen.insert($0.id).inserted }
-        selection = searchResults.isEmpty ? nil : IndexPath(item: 0, section: 0)
+        selection = nil
     }
 
     private func matches(_ item: GridItem, query: String) -> Bool {
@@ -402,12 +528,15 @@ final class OrbitPadViewModel: ObservableObject {
         }
     }
 
-    func launchSelected() {
-        guard let item = selectedItem else { return }
+    @discardableResult
+    func launchSelected() -> GridItem? {
+        guard let item = selectedItem else { return nil }
+        selection = nil
         switch item {
         case .app(let app): launch(app)
         case .folder(let folder): openFolderItem(folder)
         }
+        return item
     }
 
     // MARK: - Drag / reorder
@@ -644,59 +773,86 @@ final class OrbitPadViewModel: ObservableObject {
     // MARK: - Selection / keyboard nav
 
     func moveSelection(direction: MoveDirection) {
-        let grid = geometry
         if !searchQuery.isEmpty {
             moveSearchSelection(direction: direction)
             return
         }
-        switch direction {
-        case .left:
-            if let sel = selection, pages.indices.contains(sel.section), !pages[sel.section].items.isEmpty {
-                selection = IndexPath(item: max(0, sel.item - 1), section: sel.section)
-            } else if pages.indices.contains(currentPage), !pages[currentPage].items.isEmpty {
-                selection = IndexPath(item: 0, section: currentPage)
-            } else {
-                selection = nil
-            }
-        case .right:
-            if let sel = selection, pages.indices.contains(sel.section), !pages[sel.section].items.isEmpty {
-                let cap = pages[sel.section].items.count
-                selection = IndexPath(item: min(cap - 1, sel.item + 1), section: sel.section)
-            } else if pages.indices.contains(currentPage), !pages[currentPage].items.isEmpty {
-                selection = IndexPath(item: 0, section: currentPage)
-            } else {
-                selection = nil
-            }
-        case .up:
-            if let sel = selection, pages.indices.contains(sel.section), !pages[sel.section].items.isEmpty {
-                selection = IndexPath(item: max(0, sel.item - grid.columns), section: sel.section)
-            } else {
-                selection = nil
-            }
-        case .down:
-            if let sel = selection, pages.indices.contains(sel.section), !pages[sel.section].items.isEmpty {
-                let cap = pages[sel.section].items.count
-                selection = IndexPath(item: min(cap - 1, sel.item + grid.columns), section: sel.section)
-            } else {
-                selection = nil
-            }
+        guard pages.indices.contains(currentPage) else {
+            selection = nil
+            return
         }
+
+        let currentIndex = selection?.section == currentPage ? selection?.item : nil
+        guard let nextIndex = Self.nextGridItemIndex(
+            current: currentIndex,
+            count: pages[currentPage].items.count,
+            columns: geometry.columns,
+            direction: direction
+        ) else {
+            selection = nil
+            return
+        }
+        selection = IndexPath(item: nextIndex, section: currentPage)
     }
 
     enum MoveDirection { case left, right, up, down }
 
+    /// Move the explicit keyboard highlight through search results. Search
+    /// starts without a highlighted item, so the first Tab selects item zero.
+    func advanceSearchSelection(reverse: Bool = false) {
+        guard !searchQuery.isEmpty else { return }
+        selection = Self.nextSearchSelection(
+            current: selection,
+            count: searchResults.count,
+            reverse: reverse
+        )
+    }
+
+    nonisolated static func nextSearchSelection(
+        current: IndexPath?,
+        count: Int,
+        reverse: Bool
+    ) -> IndexPath? {
+        guard count > 0 else { return nil }
+        guard let current, current.section == 0, (0..<count).contains(current.item) else {
+            return IndexPath(item: reverse ? count - 1 : 0, section: 0)
+        }
+        let next = reverse
+            ? (current.item - 1 + count) % count
+            : (current.item + 1) % count
+        return IndexPath(item: next, section: 0)
+    }
+
+    nonisolated static func nextGridItemIndex(
+        current: Int?,
+        count: Int,
+        columns: Int,
+        direction: MoveDirection
+    ) -> Int? {
+        guard count > 0 else { return nil }
+        guard let current, (0..<count).contains(current) else { return 0 }
+
+        switch direction {
+        case .left:
+            return max(0, current - 1)
+        case .right:
+            return min(count - 1, current + 1)
+        case .up:
+            return max(0, current - max(1, columns))
+        case .down:
+            return min(count - 1, current + max(1, columns))
+        }
+    }
+
     private func moveSearchSelection(direction: MoveDirection) {
-        guard !searchResults.isEmpty else {
+        guard let next = Self.nextGridItemIndex(
+            current: selection?.section == 0 ? selection?.item : nil,
+            count: searchResults.count,
+            columns: geometry.columns,
+            direction: direction
+        ) else {
             selection = nil
             return
-        }
-        let current = selection?.item ?? 0
-        let next: Int
-        switch direction {
-        case .left: next = max(0, current - 1)
-        case .right: next = min(searchResults.count - 1, current + 1)
-        case .up: next = max(0, current - geometry.columns)
-        case .down: next = min(searchResults.count - 1, current + geometry.columns)
         }
         selection = IndexPath(item: next, section: 0)
     }
