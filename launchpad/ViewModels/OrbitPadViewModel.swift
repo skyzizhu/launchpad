@@ -17,7 +17,7 @@ enum LayoutTransferError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedVersion(let version):
-            return "This layout was created by a newer OrbitPad version (schema \(version))."
+            return "This layout was created by a newer LaunchSpace version (schema \(version))."
         }
     }
 }

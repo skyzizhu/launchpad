@@ -1380,11 +1380,13 @@ private struct TrashConfirmationView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(title)
                             .font(.system(size: 21, weight: .semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(.white.opacity(0.97))
+                            .shadow(color: .black.opacity(0.30), radius: 1, y: 1)
 
                         Text(message)
                             .font(.system(size: 14))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.80))
+                            .shadow(color: .black.opacity(0.26), radius: 1, y: 1)
                             .fixedSize(horizontal: false, vertical: true)
                             .lineSpacing(2)
                     }
@@ -1428,7 +1430,8 @@ private struct TrashConfirmationView: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(role == .destructive ? .white : .primary)
+                .foregroundStyle(role == .destructive ? .white : .white.opacity(0.94))
+                .shadow(color: .black.opacity(0.22), radius: 0.8, y: 0.5)
                 .frame(minWidth: 108)
                 .frame(height: 36)
                 .background(buttonBackground(for: role), in: Capsule())

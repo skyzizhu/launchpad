@@ -18,7 +18,7 @@ struct StatusMenuView: View {
         VStack(spacing: 0) {
             menuRow(
                 title: settings.text(.openOrbitPad),
-                systemImage: "circle.grid.3x3.fill",
+                icon: .application,
                 action: onOpen
             )
 
@@ -26,7 +26,7 @@ struct StatusMenuView: View {
 
             menuRow(
                 title: settings.text(.settings),
-                systemImage: "gearshape",
+                icon: .system("gearshape"),
                 action: onSettings
             )
 
@@ -34,7 +34,7 @@ struct StatusMenuView: View {
 
             menuRow(
                 title: settings.text(.quit),
-                systemImage: "power",
+                icon: .system("power"),
                 shortcut: "⌘ Q",
                 action: onQuit
             )
@@ -52,17 +52,13 @@ struct StatusMenuView: View {
 
     private func menuRow(
         title: String,
-        systemImage: String,
+        icon: MenuIcon,
         shortcut: String? = nil,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(.primary)
-                    .frame(width: 16, height: 16)
-                    .accessibilityHidden(true)
+                menuIcon(icon)
 
                 Text(title)
                     .font(.system(size: 14, weight: .regular))
@@ -84,6 +80,25 @@ struct StatusMenuView: View {
         .buttonStyle(.plain)
     }
 
+    @ViewBuilder
+    private func menuIcon(_ icon: MenuIcon) -> some View {
+        switch icon {
+        case .application:
+            Image(nsImage: NSApp.applicationIconImage ?? NSImage())
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 16, height: 16)
+                .accessibilityHidden(true)
+        case .system(let name):
+            Image(systemName: name)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(.primary)
+                .frame(width: 16, height: 16)
+                .accessibilityHidden(true)
+        }
+    }
+
     private var separator: some View {
         Rectangle()
             .fill(Color.primary.opacity(0.12))
@@ -91,6 +106,11 @@ struct StatusMenuView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 3)
     }
+}
+
+private enum MenuIcon {
+    case application
+    case system(String)
 }
 
 private struct StatusMenuMaterial: NSViewRepresentable {

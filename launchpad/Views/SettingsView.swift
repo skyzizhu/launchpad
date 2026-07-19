@@ -5,6 +5,7 @@
 //  Native, sectioned preferences window.
 //
 
+import AppKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -42,6 +43,10 @@ struct SettingsView: View {
         .onAppear {
             settings.refreshLaunchAtLoginStatus()
             settings.refreshGlobalShortcutPermissions(rebuildEventTap: true)
+            settings.refreshTrackpadServiceIfNeeded()
+        }
+        .onDisappear {
+            settings.setShortcutRecording(false)
         }
     }
 
@@ -54,10 +59,9 @@ struct SettingsView: View {
         .navigationSplitViewColumnWidth(min: 176, ideal: 190, max: 220)
         .safeAreaInset(edge: .top) {
             HStack(spacing: 10) {
-                Image(systemName: "circle.grid.3x3.fill")
-                    .font(.system(size: 24))
-                    .symbolRenderingMode(.hierarchical)
-                Text("OrbitPad")
+                applicationIcon
+                    .frame(width: 28, height: 28)
+                Text("LaunchSpace")
                     .font(.system(size: 16, weight: .semibold))
                 Spacer()
             }
@@ -94,7 +98,7 @@ struct SettingsView: View {
     private var generalPane: some View {
         settingsForm {
             Section {
-                Picker(settings.text(.theme), selection: $settings.theme) {
+                Picker(settings.text(.theme), selection: deferredThemeSelection) {
                     ForEach(AppSettings.Theme.allCases) { theme in
                         Label(settings.title(for: theme), systemImage: theme.systemImage)
                             .tag(theme)
@@ -122,6 +126,19 @@ struct SettingsView: View {
         }
     }
 
+    private var deferredThemeSelection: Binding<AppSettings.Theme> {
+        Binding(
+            get: { settings.theme },
+            set: { nextTheme in
+                guard nextTheme != settings.theme else { return }
+                DispatchQueue.main.async { [settings] in
+                    guard nextTheme != settings.theme else { return }
+                    settings.theme = nextTheme
+                }
+            }
+        )
+    }
+
     private var shortcutsPane: some View {
         settingsForm {
             Section(settings.text(.hotkey)) {
@@ -131,19 +148,22 @@ struct SettingsView: View {
                     }
                 }
 
-                LabeledContent(settings.text(.hotkeyCustom)) {
-                    ShortcutRecorderView(
-                        hotkey: settings.hotkeyPreset == .custom ? settings.customHotkey : nil,
-                        idleTitle: settings.text(.recordShortcut),
-                        recordingTitle: settings.text(.recordingShortcut),
-                        onChange: settings.setRecordedHotkey
-                    )
-                    .frame(height: 24)
-                }
+                if settings.hotkeyPreset == .custom {
+                    LabeledContent(settings.text(.hotkeyCustom)) {
+                        ShortcutRecorderView(
+                            hotkey: settings.customHotkey,
+                            idleTitle: settings.text(.recordShortcut),
+                            recordingTitle: settings.text(.recordingShortcut),
+                            onChange: settings.setRecordedHotkey,
+                            onRecordingChanged: settings.setShortcutRecording
+                        )
+                        .frame(height: 24)
+                    }
 
-                Text(settings.text(.shortcutRequirement))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    Text(settings.text(.shortcutRequirement))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
 
                 if settings.shortcutHasLikelyConflict {
                     Label(settings.text(.shortcutConflictWarning), systemImage: "exclamationmark.triangle.fill")
@@ -151,7 +171,7 @@ struct SettingsView: View {
                         .foregroundStyle(.orange)
                 }
 
-                if settings.hotkeyPreset == .f4 {
+                if settings.hotkeyPreset == .commandF4 {
                     shortcutCaptureStatus
                 }
             }
@@ -163,7 +183,9 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                shortcutPermissionRows
+                if settings.activeHotkey != nil {
+                    shortcutPermissionRows
+                }
 
                 Picker(settings.text(.trackpadGesture), selection: $settings.trackpadGesture) {
                     ForEach(TrackpadGesturePreset.allCases) { gesture in
@@ -180,13 +202,13 @@ struct SettingsView: View {
                         systemAppsGestureConflict
                     }
 
-                    Label(
-                        settings.trackpadStatusText,
-                        systemImage: settings.trackpadServiceStatus == .running
-                            ? "checkmark.circle.fill"
-                            : "exclamationmark.triangle.fill"
-                    )
-                    .foregroundStyle(settings.trackpadServiceStatus == .running ? .green : .orange)
+                    if settings.trackpadServiceStatus != .running {
+                        Label(
+                            settings.trackpadStatusText,
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .foregroundStyle(.orange)
+                    }
 
                     Text(settings.text(.trackpadPrivateAPIHint))
                         .font(.system(size: 11))
@@ -219,9 +241,6 @@ struct SettingsView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.primary)
 
-            Text(settings.text(.trackpadAlternativeHint))
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
         }
         .padding(10)
         .background(Color.orange.opacity(0.10))
@@ -283,11 +302,11 @@ struct SettingsView: View {
                     ProgressView()
                         .controlSize(.small)
                 }
-            } else if let feedback {
+            } else if let feedback, feedback.isError {
                 Section {
                     Label(feedback.message, systemImage: feedback.systemImage)
                         .font(.system(size: 11))
-                        .foregroundStyle(feedback.isError ? .red : .green)
+                        .foregroundStyle(.red)
                         .textSelection(.enabled)
                 }
             }
@@ -298,11 +317,10 @@ struct SettingsView: View {
         settingsForm {
             Section {
                 HStack(spacing: 16) {
-                    Image(systemName: "circle.grid.3x3.fill")
-                        .font(.system(size: 48))
-                        .symbolRenderingMode(.hierarchical)
+                    applicationIcon
+                        .frame(width: 56, height: 56)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("OrbitPad")
+                        Text("LaunchSpace")
                             .font(.system(size: 20, weight: .semibold))
                         Text("\(settings.text(.applicationVersion)) \(appVersion)")
                             .foregroundStyle(.secondary)
@@ -310,13 +328,21 @@ struct SettingsView: View {
                 }
 
                 LabeledContent(settings.text(.dataLocation)) {
-                    Text("~/Library/Application Support/OrbitPad/layout.json")
+                    Text("~/Library/Application Support/LaunchSpace/layout.json")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
             }
         }
+    }
+
+    private var applicationIcon: some View {
+        Image(nsImage: NSApp.applicationIconImage ?? NSImage())
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .accessibilityHidden(true)
     }
 
     private func settingsForm<Content: View>(
@@ -332,9 +358,7 @@ struct SettingsView: View {
     private var launchAtLoginStatusRow: some View {
         switch settings.launchAtLoginState {
         case .enabled:
-            Label(settings.text(.launchAtLoginEnabled), systemImage: "checkmark.circle.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(.green)
+            EmptyView()
         case .requiresApproval:
             LabeledContent {
                 Button(settings.text(.openLoginItemsSettings)) {
@@ -363,19 +387,16 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
     private var shortcutCaptureStatus: some View {
-        Label(
-            settings.text(
-                settings.shortcutOverrideReady
-                    ? .shortcutOverrideReady
-                    : .shortcutOverrideNeedsPermission
-            ),
-            systemImage: settings.shortcutOverrideReady
-                ? "checkmark.circle.fill"
-                : "exclamationmark.triangle.fill"
-        )
-        .font(.system(size: 11))
-        .foregroundStyle(settings.shortcutOverrideReady ? .green : .orange)
+        if !settings.shortcutOverrideReady {
+            Label(
+                settings.text(.shortcutOverrideNeedsPermission),
+                systemImage: "exclamationmark.triangle.fill"
+            )
+            .font(.system(size: 11))
+            .foregroundStyle(.orange)
+        }
     }
 
     @ViewBuilder
@@ -400,15 +421,13 @@ struct SettingsView: View {
     ) -> some View {
         LabeledContent(title) {
             HStack(spacing: 8) {
-                Label(
-                    settings.text(state == .granted ? .permissionGranted : .permissionRequired),
-                    systemImage: state == .granted
-                        ? "checkmark.circle.fill"
-                        : "exclamationmark.triangle.fill"
-                )
-                .foregroundStyle(state == .granted ? .green : .orange)
-
                 if state == .required {
+                    Label(
+                        settings.text(.permissionRequired),
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(.orange)
+
                     Button(settings.text(.grantPermission), action: request)
                     Button(action: openSettings) {
                         Image(systemName: "gear")

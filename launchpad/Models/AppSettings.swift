@@ -116,7 +116,7 @@ final class AppSettings: ObservableObject {
 
     enum HotkeyPreset: String, CaseIterable, Identifiable {
         case none
-        case f4
+        case commandF4
         case commandBacktick
         case optionSpace
         case controlSpace
@@ -129,8 +129,8 @@ final class AppSettings: ObservableObject {
             switch self {
             case .none:
                 return nil
-            case .f4:
-                return .defaultF4
+            case .commandF4:
+                return .commandF4
             case .commandBacktick:
                 return Hotkey(keyCode: 0x32, modifiers: 0x0100)
             case .optionSpace:
@@ -147,13 +147,20 @@ final class AppSettings: ObservableObject {
         var displayName: String {
             switch self {
             case .none: return "无"
-            case .f4: return "F4"
+            case .commandF4: return "⌘F4"
             case .commandBacktick: return "⌘`"
             case .optionSpace: return "⌥ Space"
             case .controlSpace: return "⌃ Space"
             case .commandOptionSpace: return "⌘⌥ Space"
             case .custom: return "Custom"
             }
+        }
+
+        static func persistedValue(_ value: String?) -> HotkeyPreset? {
+            guard let value else { return nil }
+            // Migrate the unreliable bare-F4 preset used by older builds.
+            if value == "f4" { return .commandF4 }
+            return HotkeyPreset(rawValue: value)
         }
     }
 
@@ -200,18 +207,15 @@ final class AppSettings: ObservableObject {
         case openKeyboardSettings
         case trackpadGesture
         case trackpadOff
-        case trackpadThreeFingerTap
-        case trackpadFourFingerTap
-        case trackpadFourFingerPinch
+        case trackpadThumbThreeFingers
+        case trackpadThumbFourFingers
         case trackpadPinchBehavior
-        case trackpadTapBehavior
         case trackpadReady
         case trackpadUnavailable
         case trackpadPrivateAPIHint
         case gestureConflictHint
         case systemAppsGestureConflictTitle
         case systemAppsGestureConflictMessage
-        case trackpadAlternativeHint
         case openTrackpadSettings
         case layoutDescription
         case layoutFixedGrid
@@ -282,7 +286,7 @@ final class AppSettings: ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 HotkeyService.shared.update(self.activeHotkey)
-                if self.hotkeyPreset == .f4 {
+                if self.hotkeyPreset == .commandF4 {
                     self.requestGlobalShortcutPermissionsIfNeeded()
                 } else {
                     self.refreshGlobalShortcutPermissions()
@@ -305,9 +309,14 @@ final class AppSettings: ObservableObject {
     @Published var trackpadGesture: TrackpadGesturePreset {
         didSet {
             UserDefaults.standard.set(trackpadGesture.rawValue, forKey: Self.trackpadGestureKey)
-            TrackpadGestureService.shared.update(trackpadGesture)
+            // Raw contact callbacks cannot consume macOS's system gesture. Stop
+            // listening until the matching Apps gesture is disabled so one
+            // pinch can never present both launchers.
+            TrackpadGestureService.shared.update(.disabled)
             DispatchQueue.main.async { [weak self] in
-                self?.refreshSystemTrackpadGestureConflict()
+                guard let self else { return }
+                self.refreshSystemTrackpadGestureConflict()
+                TrackpadGestureService.shared.update(self.effectiveTrackpadGesture)
             }
         }
     }
@@ -327,11 +336,13 @@ final class AppSettings: ObservableObject {
     private static let hotkeyKey = "OrbitPad.settings.hotkey"
     private static let customHotkeyKey = "OrbitPad.settings.customHotkey"
     private static let trackpadGestureKey = "OrbitPad.settings.trackpadGesture"
+    private static let trackpadGestureDefaultMigrationKey =
+        "OrbitPad.settings.trackpadGestureDefault.v2"
     static let defaultLanguage: Language = .system
     static let defaultLaunchAtLogin = true
     static let defaultShowMenuBarIcon = true
-    static let defaultHotkeyPreset: HotkeyPreset = .f4
-    static let defaultTrackpadGesture: TrackpadGesturePreset = .disabled
+    static let defaultHotkeyPreset: HotkeyPreset = .commandF4
+    static let defaultTrackpadGesture: TrackpadGesturePreset = .fourFingerPinch
     private var cancellables = Set<AnyCancellable>()
 
     init() {
@@ -350,10 +361,9 @@ final class AppSettings: ObservableObject {
         }
 
         let storedHotkey = UserDefaults.standard.string(forKey: Self.hotkeyKey)
-        let resolvedHotkey = storedHotkey.flatMap(HotkeyPreset.init(rawValue:))
-            ?? Self.defaultHotkeyPreset
+        let resolvedHotkey = HotkeyPreset.persistedValue(storedHotkey) ?? Self.defaultHotkeyPreset
         hotkeyPreset = resolvedHotkey
-        if storedHotkey == nil || HotkeyPreset(rawValue: storedHotkey ?? "") == nil {
+        if storedHotkey != resolvedHotkey.rawValue {
             UserDefaults.standard.set(resolvedHotkey.rawValue, forKey: Self.hotkeyKey)
         }
         if let data = UserDefaults.standard.data(forKey: Self.customHotkeyKey) {
@@ -363,18 +373,28 @@ final class AppSettings: ObservableObject {
         }
 
         let storedTrackpadGesture = UserDefaults.standard.string(forKey: Self.trackpadGestureKey)
-        trackpadGesture = storedTrackpadGesture.flatMap(TrackpadGesturePreset.init(rawValue:))
-            ?? Self.defaultTrackpadGesture
-        if storedTrackpadGesture == nil {
+        let storedTrackpadPreset = storedTrackpadGesture.flatMap(TrackpadGesturePreset.init(rawValue:))
+        let trackpadDefaultMigrationApplied = UserDefaults.standard.bool(
+            forKey: Self.trackpadGestureDefaultMigrationKey
+        )
+        let resolvedTrackpadGesture = Self.resolvedTrackpadGesturePreference(
+            storedValue: storedTrackpadPreset,
+            migrationApplied: trackpadDefaultMigrationApplied
+        )
+        trackpadGesture = resolvedTrackpadGesture
+        if storedTrackpadGesture != resolvedTrackpadGesture.rawValue {
             UserDefaults.standard.set(
-                Self.defaultTrackpadGesture.rawValue,
+                resolvedTrackpadGesture.rawValue,
                 forKey: Self.trackpadGestureKey
             )
+        }
+        if !trackpadDefaultMigrationApplied {
+            UserDefaults.standard.set(true, forKey: Self.trackpadGestureDefaultMigrationKey)
         }
         inputMonitoringPermission = HotkeyService.shared.permissionState
         accessibilityPermission = HotkeyService.shared.accessibilityPermissionState
         systemAppsPinchGestureEnabled = SystemTrackpadGesturePreferences
-            .isAppsPinchGestureEnabled()
+            .isAppsPinchGestureEnabled(for: resolvedTrackpadGesture)
 
         let storedShowMenuBarIcon = UserDefaults.standard.object(
             forKey: Self.showMenuBarIconKey
@@ -404,7 +424,7 @@ final class AppSettings: ObservableObject {
         NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)
             .sink { [weak self] _ in
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.language == .system else { return }
+                    guard let self else { return }
                     let nextLanguage = Language.systemPreferred
                     guard self.systemLanguage != nextLanguage else { return }
                     self.systemLanguage = nextLanguage
@@ -481,9 +501,12 @@ final class AppSettings: ObservableObject {
     }
 
     func refreshSystemTrackpadGestureConflict() {
-        let nextValue = SystemTrackpadGesturePreferences.isAppsPinchGestureEnabled()
-        guard systemAppsPinchGestureEnabled != nextValue else { return }
-        systemAppsPinchGestureEnabled = nextValue
+        let nextValue = SystemTrackpadGesturePreferences.isAppsPinchGestureEnabled(
+            for: trackpadGesture
+        )
+        if systemAppsPinchGestureEnabled != nextValue {
+            systemAppsPinchGestureEnabled = nextValue
+        }
     }
 
     func openInputMonitoringSettings() {
@@ -543,11 +566,30 @@ final class AppSettings: ObservableObject {
         hotkeyPreset = hotkey == nil ? .none : .custom
     }
 
+    func setShortcutRecording(_ isRecording: Bool) {
+        HotkeyService.shared.setSuspended(isRecording)
+    }
+
+    func refreshTrackpadServiceIfNeeded() {
+        TrackpadGestureService.shared.retryIfNeeded(preset: effectiveTrackpadGesture)
+        updateTrackpadServiceStatus(TrackpadGestureService.shared.currentStatus())
+    }
+
     static func resolvedLaunchAtLoginPreference(
         storedValue: Bool?,
         migrationApplied: Bool
     ) -> Bool {
         migrationApplied ? (storedValue ?? defaultLaunchAtLogin) : defaultLaunchAtLogin
+    }
+
+    static func resolvedTrackpadGesturePreference(
+        storedValue: TrackpadGesturePreset?,
+        migrationApplied: Bool
+    ) -> TrackpadGesturePreset {
+        if !migrationApplied, storedValue == nil || storedValue == .disabled {
+            return defaultTrackpadGesture
+        }
+        return storedValue ?? defaultTrackpadGesture
     }
 
     private func refreshLaunchAtLoginState() {
@@ -611,9 +653,8 @@ final class AppSettings: ObservableObject {
     func title(for gesture: TrackpadGesturePreset) -> String {
         switch gesture {
         case .disabled: return text(.trackpadOff)
-        case .threeFingerTap: return text(.trackpadThreeFingerTap)
-        case .fourFingerTap: return text(.trackpadFourFingerTap)
-        case .fourFingerPinch: return text(.trackpadFourFingerPinch)
+        case .fourFingerPinch: return text(.trackpadThumbThreeFingers)
+        case .fiveFingerPinch: return text(.trackpadThumbFourFingers)
         }
     }
 
@@ -621,15 +662,17 @@ final class AppSettings: ObservableObject {
         switch trackpadGesture {
         case .disabled:
             return ""
-        case .fourFingerPinch:
+        case .fourFingerPinch, .fiveFingerPinch:
             return text(.trackpadPinchBehavior)
-        case .threeFingerTap, .fourFingerTap:
-            return text(.trackpadTapBehavior)
         }
     }
 
     var hasSystemAppsGestureConflict: Bool {
-        trackpadGesture == .fourFingerPinch && systemAppsPinchGestureEnabled
+        trackpadGesture != .disabled && systemAppsPinchGestureEnabled
+    }
+
+    var effectiveTrackpadGesture: TrackpadGesturePreset {
+        hasSystemAppsGestureConflict ? .disabled : trackpadGesture
     }
 
     var trackpadStatusText: String {
@@ -658,8 +701,44 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    static var localizationFormatMismatches: [String] {
+        TextKey.allCases.flatMap { key -> [String] in
+            guard let translations = localized[key],
+                  let english = translations[.english] else { return [] }
+            let expected = formatSignature(english)
+            return Language.allCases.filter { $0 != .system }.compactMap { language in
+                guard let value = translations[language] else { return nil }
+                return formatSignature(value) == expected
+                    ? nil
+                    : "\(key.rawValue).\(language.rawValue)"
+            }
+        }
+    }
+
     func format(_ key: TextKey, _ values: CVarArg...) -> String {
         String(format: text(key), locale: locale, arguments: values)
+    }
+
+    private static func formatSignature(_ value: String) -> [String] {
+        let pattern = #"%(?:(\d+)\$)?([@diu])"#
+        guard let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let range = NSRange(value.startIndex..<value.endIndex, in: value)
+        var implicitPosition = 1
+        return expression.matches(in: value, range: range).map { match in
+            let explicitRange = match.range(at: 1)
+            let typeRange = match.range(at: 2)
+            let position: Int
+            if explicitRange.location != NSNotFound,
+               let swiftRange = Range(explicitRange, in: value),
+               let explicit = Int(value[swiftRange]) {
+                position = explicit
+            } else {
+                position = implicitPosition
+                implicitPosition += 1
+            }
+            let type = Range(typeRange, in: value).map { String(value[$0]) } ?? "?"
+            return "\(position):\(type)"
+        }.sorted()
     }
 
     private func openSystemSettings(urls: [String]) {
@@ -679,12 +758,12 @@ final class AppSettings: ObservableObject {
             .english: "Settings", .french: "Réglages", .german: "Einstellungen", .arabic: "الإعدادات"
         ],
         .settingsTitle: [
-            .simplifiedChinese: "OrbitPad 设置", .traditionalChinese: "OrbitPad 設定", .japanese: "OrbitPad 設定", .korean: "OrbitPad 설정",
-            .english: "OrbitPad Settings", .french: "Réglages OrbitPad", .german: "OrbitPad Einstellungen", .arabic: "إعدادات OrbitPad"
+            .simplifiedChinese: "LaunchSpace 设置", .traditionalChinese: "LaunchSpace 設定", .japanese: "LaunchSpace 設定", .korean: "LaunchSpace 설정",
+            .english: "LaunchSpace Settings", .french: "Réglages LaunchSpace", .german: "LaunchSpace Einstellungen", .arabic: "إعدادات LaunchSpace"
         ],
         .settingsSubtitle: [
-            .simplifiedChinese: "调整 OrbitPad 的显示偏好。", .traditionalChinese: "調整 OrbitPad 的顯示偏好。", .japanese: "OrbitPad の表示設定を調整します。", .korean: "OrbitPad의 표시 환경설정을 조정합니다.",
-            .english: "Adjust OrbitPad display preferences.", .french: "Ajustez les préférences d’affichage d’OrbitPad.", .german: "Passe die Anzeigeeinstellungen von OrbitPad an.", .arabic: "اضبط تفضيلات عرض OrbitPad."
+            .simplifiedChinese: "调整 LaunchSpace 的显示偏好。", .traditionalChinese: "調整 LaunchSpace 的顯示偏好。", .japanese: "LaunchSpace の表示設定を調整します。", .korean: "LaunchSpace의 표시 환경설정을 조정합니다.",
+            .english: "Adjust LaunchSpace display preferences.", .french: "Ajustez les préférences d’affichage de LaunchSpace.", .german: "Passe die Anzeigeeinstellungen von LaunchSpace an.", .arabic: "اضبط تفضيلات عرض LaunchSpace."
         ],
         .general: [
             .simplifiedChinese: "通用", .traditionalChinese: "一般", .japanese: "一般", .korean: "일반",
@@ -751,8 +830,8 @@ final class AppSettings: ObservableObject {
             .english: "Added to Login Items", .french: "Ajouté aux éléments d’ouverture", .german: "Zu Anmeldeobjekten hinzugefügt", .arabic: "تمت الإضافة إلى عناصر تسجيل الدخول"
         ],
         .launchAtLoginRequiresApproval: [
-            .simplifiedChinese: "需要在系统设置中允许 OrbitPad", .traditionalChinese: "需要在系統設定中允許 OrbitPad", .japanese: "システム設定で OrbitPad の許可が必要です", .korean: "시스템 설정에서 OrbitPad를 허용해야 합니다",
-            .english: "Allow OrbitPad in System Settings", .french: "Autorisez OrbitPad dans Réglages Système", .german: "OrbitPad in den Systemeinstellungen erlauben", .arabic: "اسمح لـ OrbitPad في إعدادات النظام"
+            .simplifiedChinese: "需要在系统设置中允许 LaunchSpace", .traditionalChinese: "需要在系統設定中允許 LaunchSpace", .japanese: "システム設定で LaunchSpace の許可が必要です", .korean: "시스템 설정에서 LaunchSpace를 허용해야 합니다",
+            .english: "Allow LaunchSpace in System Settings", .french: "Autorisez LaunchSpace dans Réglages Système", .german: "LaunchSpace in den Systemeinstellungen erlauben", .arabic: "اسمح لـ LaunchSpace في إعدادات النظام"
         ],
         .launchAtLoginUnavailable: [
             .simplifiedChinese: "暂时无法注册登录项", .traditionalChinese: "暫時無法註冊登入項目", .japanese: "ログイン項目を登録できません", .korean: "로그인 항목을 등록할 수 없음",
@@ -783,20 +862,20 @@ final class AppSettings: ObservableObject {
             .english: "Press shortcut…", .french: "Appuyez sur le raccourci…", .german: "Kurzbefehl drücken…", .arabic: "اضغط الاختصار…"
         ],
         .shortcutConflictWarning: [
-            .simplifiedChinese: "该组合通常已被 macOS 使用；授权后 OrbitPad 会尝试优先接管。", .traditionalChinese: "此組合通常已被 macOS 使用；授權後 OrbitPad 會嘗試優先接管。", .japanese: "この組み合わせは通常 macOS が使用します。許可後に OrbitPad が優先取得を試みます。", .korean: "이 조합은 일반적으로 macOS에서 사용합니다. 권한을 부여하면 OrbitPad가 우선 처리를 시도합니다.",
-            .english: "macOS commonly uses this combination. OrbitPad will try to take priority after permission is granted.", .french: "Cette combinaison est généralement utilisée par macOS. OrbitPad tentera d’être prioritaire après autorisation.", .german: "Diese Kombination wird meist von macOS verwendet. Nach der Freigabe versucht OrbitPad, sie vorrangig zu übernehmen.", .arabic: "يستخدم macOS هذه المجموعة عادةً. سيحاول OrbitPad إعطاءها الأولوية بعد منح الإذن."
+            .simplifiedChinese: "该组合通常已被 macOS 使用；授权后 LaunchSpace 会尝试优先接管。", .traditionalChinese: "此組合通常已被 macOS 使用；授權後 LaunchSpace 會嘗試優先接管。", .japanese: "この組み合わせは通常 macOS が使用します。許可後に LaunchSpace が優先取得を試みます。", .korean: "이 조합은 일반적으로 macOS에서 사용합니다. 권한을 부여하면 LaunchSpace가 우선 처리를 시도합니다.",
+            .english: "macOS commonly uses this combination. LaunchSpace will try to take priority after permission is granted.", .french: "Cette combinaison est généralement utilisée par macOS. LaunchSpace tentera d’être prioritaire après autorisation.", .german: "Diese Kombination wird meist von macOS verwendet. Nach der Freigabe versucht LaunchSpace, sie vorrangig zu übernehmen.", .arabic: "يستخدم macOS هذه المجموعة عادةً. سيحاول LaunchSpace إعطاءها الأولوية بعد منح الإذن."
         ],
         .shortcutRequirement: [
             .simplifiedChinese: "普通按键需要至少一个修饰键；功能键可单独使用。按 Delete 清除，Esc 取消。", .traditionalChinese: "一般按鍵需要至少一個修飾鍵；功能鍵可單獨使用。按 Delete 清除，Esc 取消。", .japanese: "通常のキーには修飾キーが必要です。ファンクションキーは単独で使えます。Delete で消去、Esc で取消します。", .korean: "일반 키에는 보조 키가 필요합니다. 기능 키는 단독으로 사용할 수 있습니다. Delete로 지우고 Esc로 취소합니다.",
             .english: "Regular keys require a modifier; function keys may be used alone. Delete clears and Escape cancels.", .french: "Les touches ordinaires exigent un modificateur ; les touches de fonction peuvent être utilisées seules. Suppr efface et Échap annule.", .german: "Normale Tasten benötigen eine Zusatztaste; Funktionstasten können allein verwendet werden. Löschen entfernt, Escape bricht ab.", .arabic: "تتطلب المفاتيح العادية مفتاح تعديل، ويمكن استخدام مفاتيح الوظائف منفردة. يحذف Delete الاختصار ويلغي Escape التسجيل."
         ],
         .shortcutOverrideReady: [
-            .simplifiedChinese: "F4 已由 OrbitPad 接管", .traditionalChinese: "F4 已由 OrbitPad 接管", .japanese: "F4 は OrbitPad が使用します", .korean: "F4를 OrbitPad에서 사용 중",
-            .english: "F4 is controlled by OrbitPad", .french: "F4 est contrôlée par OrbitPad", .german: "F4 wird von OrbitPad gesteuert", .arabic: "يتحكم OrbitPad في F4"
+            .simplifiedChinese: "Command+F4 已由 LaunchSpace 接管", .traditionalChinese: "Command+F4 已由 LaunchSpace 接管", .japanese: "Command+F4 は LaunchSpace が使用します", .korean: "Command+F4를 LaunchSpace에서 사용 중",
+            .english: "Command+F4 is controlled by LaunchSpace", .french: "Command+F4 est contrôlé par LaunchSpace", .german: "Command+F4 wird von LaunchSpace gesteuert", .arabic: "يتحكم LaunchSpace في Command+F4"
         ],
         .shortcutOverrideNeedsPermission: [
-            .simplifiedChinese: "授权后才能覆盖系统或其他应用的 F4", .traditionalChinese: "授權後才能覆蓋系統或其他 App 的 F4", .japanese: "システムや他のアプリより優先するには許可が必要です", .korean: "시스템 또는 다른 앱의 F4보다 우선하려면 권한이 필요합니다",
-            .english: "Permission is required to override F4 used by macOS or other apps", .french: "Une autorisation est requise pour remplacer F4 utilisée par macOS ou d’autres apps", .german: "Zum Überschreiben der von macOS oder anderen Apps verwendeten F4-Taste ist eine Berechtigung erforderlich", .arabic: "يلزم منح الإذن لتجاوز F4 المستخدمة بواسطة macOS أو التطبيقات الأخرى"
+            .simplifiedChinese: "授权后才能全局使用 Command+F4", .traditionalChinese: "授權後才能全域使用 Command+F4", .japanese: "Command+F4 をグローバルに使用するには許可が必要です", .korean: "Command+F4를 전역으로 사용하려면 권한이 필요합니다",
+            .english: "Permission is required to use Command+F4 globally", .french: "Une autorisation est requise pour utiliser Command+F4 globalement", .german: "Für die globale Verwendung von Command+F4 ist eine Berechtigung erforderlich", .arabic: "يلزم منح الإذن لاستخدام Command+F4 على مستوى النظام"
         ],
         .keyboardAndTrackpad: [
             .simplifiedChinese: "键盘与触控板", .traditionalChinese: "鍵盤與觸控式軌跡板", .japanese: "キーボードとトラックパッド", .korean: "키보드 및 트랙패드",
@@ -842,25 +921,17 @@ final class AppSettings: ObservableObject {
             .simplifiedChinese: "关闭", .traditionalChinese: "關閉", .japanese: "オフ", .korean: "끔",
             .english: "Off", .french: "Désactivé", .german: "Aus", .arabic: "إيقاف"
         ],
-        .trackpadThreeFingerTap: [
-            .simplifiedChinese: "三指轻点", .traditionalChinese: "三指輕點", .japanese: "3本指タップ", .korean: "세 손가락 탭",
-            .english: "Three-Finger Tap", .french: "Toucher à trois doigts", .german: "Tippen mit drei Fingern", .arabic: "نقرة بثلاثة أصابع"
+        .trackpadThumbThreeFingers: [
+            .simplifiedChinese: "拇指+其他三指", .traditionalChinese: "拇指+其他三指", .japanese: "親指 + ほかの3本指", .korean: "엄지 + 다른 세 손가락",
+            .english: "Thumb + Three Fingers", .french: "Pouce + trois autres doigts", .german: "Daumen + drei weitere Finger", .arabic: "الإبهام + ثلاثة أصابع أخرى"
         ],
-        .trackpadFourFingerTap: [
-            .simplifiedChinese: "四指轻点", .traditionalChinese: "四指輕點", .japanese: "4本指タップ", .korean: "네 손가락 탭",
-            .english: "Four-Finger Tap", .french: "Toucher à quatre doigts", .german: "Tippen mit vier Fingern", .arabic: "نقرة بأربعة أصابع"
-        ],
-        .trackpadFourFingerPinch: [
-            .simplifiedChinese: "四指捏合/展开（推荐）", .traditionalChinese: "四指捏合/展開（建議）", .japanese: "4本指でピンチ（推奨）", .korean: "네 손가락 오므리기/펼치기(권장)",
-            .english: "Four-Finger Pinch (Recommended)", .french: "Pincement à quatre doigts (recommandé)", .german: "Vier-Finger-Pinch (empfohlen)", .arabic: "ضم أربعة أصابع (موصى به)"
+        .trackpadThumbFourFingers: [
+            .simplifiedChinese: "拇指+其他四指", .traditionalChinese: "拇指+其他四指", .japanese: "親指 + ほかの4本指", .korean: "엄지 + 다른 네 손가락",
+            .english: "Thumb + Four Fingers", .french: "Pouce + quatre autres doigts", .german: "Daumen + vier weitere Finger", .arabic: "الإبهام + أربعة أصابع أخرى"
         ],
         .trackpadPinchBehavior: [
-            .simplifiedChinese: "向内捏合显示 OrbitPad，向外展开隐藏。一次手势只触发一次。", .traditionalChinese: "向內捏合顯示 OrbitPad，向外展開隱藏。每次手勢只觸發一次。", .japanese: "内側にピンチして OrbitPad を表示し、外側に広げて非表示にします。1回のジェスチャにつき1回だけ実行されます。", .korean: "안쪽으로 오므리면 OrbitPad가 표시되고 바깥쪽으로 펼치면 숨겨집니다. 한 번의 제스처에는 한 번만 실행됩니다.",
-            .english: "Pinch inward to show OrbitPad and spread outward to hide it. Each gesture triggers once.", .french: "Pincez vers l’intérieur pour afficher OrbitPad et écartez les doigts pour le masquer. Chaque geste ne se déclenche qu’une fois.", .german: "Nach innen zusammenziehen zeigt OrbitPad, nach außen spreizen blendet es aus. Jede Geste wird nur einmal ausgelöst.", .arabic: "اضمم الأصابع للداخل لإظهار OrbitPad وافردها للخارج لإخفائه. يتم تشغيل كل إيماءة مرة واحدة."
-        ],
-        .trackpadTapBehavior: [
-            .simplifiedChinese: "轻点一次可显示或隐藏 OrbitPad。", .traditionalChinese: "輕點一次可顯示或隱藏 OrbitPad。", .japanese: "1回タップすると OrbitPad の表示と非表示が切り替わります。", .korean: "한 번 탭하면 OrbitPad 표시와 숨기기가 전환됩니다.",
-            .english: "Tap once to show or hide OrbitPad.", .french: "Touchez une fois pour afficher ou masquer OrbitPad.", .german: "Einmal tippen, um OrbitPad ein- oder auszublenden.", .arabic: "انقر مرة واحدة لإظهار OrbitPad أو إخفائه."
+            .simplifiedChinese: "向内捏合显示 LaunchSpace，向外展开隐藏。一次手势只触发一次。", .traditionalChinese: "向內捏合顯示 LaunchSpace，向外展開隱藏。每次手勢只觸發一次。", .japanese: "内側にピンチして LaunchSpace を表示し、外側に広げて非表示にします。1回のジェスチャにつき1回だけ実行されます。", .korean: "안쪽으로 오므리면 LaunchSpace가 표시되고 바깥쪽으로 펼치면 숨겨집니다. 한 번의 제스처에는 한 번만 실행됩니다.",
+            .english: "Pinch inward to show LaunchSpace and spread outward to hide it. Each gesture triggers once.", .french: "Pincez vers l’intérieur pour afficher LaunchSpace et écartez les doigts pour le masquer. Chaque geste ne se déclenche qu’une fois.", .german: "Nach innen zusammenziehen zeigt LaunchSpace, nach außen spreizen blendet es aus. Jede Geste wird nur einmal ausgelöst.", .arabic: "اضمم الأصابع للداخل لإظهار LaunchSpace وافردها للخارج لإخفائه. يتم تشغيل كل إيماءة مرة واحدة."
         ],
         .trackpadReady: [
             .simplifiedChinese: "手势监听已启用", .traditionalChinese: "手勢監聽已啟用", .japanese: "ジェスチャ監視は有効です", .korean: "제스처 모니터링이 활성화됨",
@@ -875,28 +946,24 @@ final class AppSettings: ObservableObject {
             .english: "This feature uses an undocumented trackpad interface and may require updates after a macOS upgrade.", .french: "Cette fonction utilise une interface de trackpad non documentée et peut nécessiter une mise à jour après macOS.", .german: "Diese Funktion verwendet eine undokumentierte Trackpad-Schnittstelle und muss nach macOS-Updates möglicherweise angepasst werden.", .arabic: "تستخدم هذه الميزة واجهة غير موثقة وقد تحتاج إلى تحديث بعد ترقية macOS."
         ],
         .gestureConflictHint: [
-            .simplifiedChinese: "若系统同时响应，请关闭系统“应用”“调度中心”或三指拖移手势。", .traditionalChinese: "若系統同時回應，請關閉系統「App」「指揮中心」或三指拖移手勢。", .japanese: "システムも反応する場合は、Apps、Mission Control、または3本指ドラッグを無効にしてください。", .korean: "macOS도 반응하면 앱, Mission Control 또는 세 손가락 드래그 제스처를 비활성화하십시오.",
-            .english: "If macOS also responds, disable its Apps, Mission Control, or three-finger drag gesture.", .french: "Si macOS réagit aussi, désactivez Apps, Mission Control ou le glissement à trois doigts.", .german: "Wenn macOS ebenfalls reagiert, deaktiviere Apps, Mission Control oder Drei-Finger-Bewegen.", .arabic: "إذا استجاب macOS أيضًا، فعطّل إيماءة التطبيقات أو Mission Control أو السحب بثلاثة أصابع."
+            .simplifiedChinese: "若 macOS 同时响应，请在系统触控板的“更多手势”中关闭“显示桌面”（旧版系统可能显示为 Launchpad 或 App）。", .traditionalChinese: "若 macOS 同時回應，請在系統觸控式軌跡板的「更多手勢」中關閉「顯示桌面」（舊版系統可能顯示為 Launchpad 或 App）。", .japanese: "macOS も反応する場合は、トラックパッドの「その他のジェスチャ」で「デスクトップを表示」をオフにしてください。旧バージョンでは Launchpad または Apps と表示される場合があります。", .korean: "macOS도 반응하면 트랙패드의 ‘추가 제스처’에서 ‘데스크탑 보기’를 끄십시오. 이전 버전에서는 Launchpad 또는 앱으로 표시될 수 있습니다.",
+            .english: "If macOS also responds, turn off Show Desktop under Trackpad > More Gestures. Older versions may label it Launchpad or Apps.", .french: "Si macOS réagit aussi, désactivez Afficher le bureau dans Trackpad > Plus de gestes. Les anciennes versions peuvent l’intituler Launchpad ou Apps.", .german: "Wenn macOS ebenfalls reagiert, deaktiviere „Schreibtisch anzeigen“ unter Trackpad > Weitere Gesten. Ältere Versionen nennen die Option möglicherweise Launchpad oder Apps.", .arabic: "إذا استجاب macOS أيضًا، فأوقف «إظهار سطح المكتب» ضمن لوحة التعقب > المزيد من الإيماءات. قد تسميها الإصدارات الأقدم Launchpad أو التطبيقات."
         ],
         .systemAppsGestureConflictTitle: [
-            .simplifiedChinese: "系统“App”手势也已开启", .traditionalChinese: "系統「App」手勢也已開啟", .japanese: "システムの「Apps」ジェスチャも有効です", .korean: "시스템 ‘앱’ 제스처도 켜져 있음",
-            .english: "The system Apps gesture is also enabled", .french: "Le geste Apps du système est également activé", .german: "Die systemweite Apps-Geste ist ebenfalls aktiviert", .arabic: "إيماءة التطبيقات في النظام مفعلة أيضًا"
+            .simplifiedChinese: "系统捏合手势也已开启", .traditionalChinese: "系統捏合手勢也已開啟", .japanese: "システムのピンチジェスチャも有効です", .korean: "시스템 오므리기 제스처도 켜져 있음",
+            .english: "The system pinch gesture is also enabled", .french: "Le geste de pincement du système est également activé", .german: "Die systemweite Pinch-Geste ist ebenfalls aktiviert", .arabic: "إيماءة الضم في النظام مفعلة أيضًا"
         ],
         .systemAppsGestureConflictMessage: [
-            .simplifiedChinese: "四指捏合会同时打开 OrbitPad 和系统 App。请在系统触控板设置中关闭“App”手势。OrbitPad 不会自动修改你的系统设置。", .traditionalChinese: "四指捏合會同時開啟 OrbitPad 和系統 App。請在系統觸控式軌跡板設定中關閉「App」手勢。OrbitPad 不會自動修改你的系統設定。", .japanese: "4本指のピンチで OrbitPad とシステムの Apps が同時に開きます。トラックパッド設定で「Apps」ジェスチャをオフにしてください。OrbitPad がシステム設定を自動変更することはありません。", .korean: "네 손가락 오므리기를 사용하면 OrbitPad와 시스템 앱이 동시에 열립니다. 트랙패드 설정에서 ‘앱’ 제스처를 끄십시오. OrbitPad는 시스템 설정을 자동으로 변경하지 않습니다.",
-            .english: "A four-finger pinch will open both OrbitPad and the system Apps view. Turn off the Apps gesture in Trackpad settings. OrbitPad never changes system settings automatically.", .french: "Un pincement à quatre doigts ouvre OrbitPad et la vue Apps du système. Désactivez le geste Apps dans les réglages du trackpad. OrbitPad ne modifie jamais automatiquement les réglages système.", .german: "Ein Vier-Finger-Pinch öffnet OrbitPad und die systemweite Apps-Ansicht. Deaktiviere die Apps-Geste in den Trackpad-Einstellungen. OrbitPad ändert Systemeinstellungen niemals automatisch.", .arabic: "سيؤدي ضم أربعة أصابع إلى فتح OrbitPad وعرض التطبيقات في النظام معًا. أوقف إيماءة التطبيقات من إعدادات لوحة التعقب. لا يغير OrbitPad إعدادات النظام تلقائيًا."
-        ],
-        .trackpadAlternativeHint: [
-            .simplifiedChinese: "也可以改用“四指轻点”，避免与系统 App 手势冲突。", .traditionalChinese: "也可以改用「四指輕點」，避免與系統 App 手勢衝突。", .japanese: "「4本指タップ」に変更すると、システムの Apps ジェスチャとの競合を避けられます。", .korean: "‘네 손가락 탭’으로 변경하면 시스템 앱 제스처와의 충돌을 피할 수 있습니다.",
-            .english: "You can also choose Four-Finger Tap to avoid the system Apps gesture.", .french: "Vous pouvez aussi choisir Toucher à quatre doigts pour éviter le geste Apps du système.", .german: "Alternativ verhindert Vier-Finger-Tippen den Konflikt mit der systemweiten Apps-Geste.", .arabic: "يمكنك أيضًا اختيار النقر بأربعة أصابع لتجنب التعارض مع إيماءة التطبيقات في النظام."
+            .simplifiedChinese: "macOS 的“显示桌面”也在使用当前捏合手势。为避免同时打开两个启动器，LaunchSpace 已暂停该手势。请进入系统设置 > 触控板 > 更多手势，关闭“显示桌面”；旧版系统可能显示为 Launchpad 或 App。", .traditionalChinese: "macOS 的「顯示桌面」也在使用目前的捏合手勢。為避免同時開啟兩個啟動器，LaunchSpace 已暫停此手勢。請前往系統設定 > 觸控式軌跡板 > 更多手勢，關閉「顯示桌面」；舊版系統可能顯示為 Launchpad 或 App。", .japanese: "macOS の「デスクトップを表示」も現在のピンチジェスチャを使用しています。2つのランチャーが同時に開かないよう、LaunchSpace はこのジェスチャを一時停止しました。「システム設定」>「トラックパッド」>「その他のジェスチャ」で「デスクトップを表示」をオフにしてください。旧バージョンでは Launchpad または Apps と表示される場合があります。", .korean: "macOS의 ‘데스크탑 보기’도 현재 오므리기 제스처를 사용합니다. 두 런처가 동시에 열리지 않도록 LaunchSpace가 이 제스처를 일시 중지했습니다. 시스템 설정 > 트랙패드 > 추가 제스처에서 ‘데스크탑 보기’를 끄십시오. 이전 버전에서는 Launchpad 또는 앱으로 표시될 수 있습니다.",
+            .english: "macOS Show Desktop also uses the selected pinch gesture. LaunchSpace has paused it to prevent both launchers opening together. Go to System Settings > Trackpad > More Gestures and turn off Show Desktop. Older versions may label it Launchpad or Apps.", .french: "Afficher le bureau de macOS utilise aussi le geste de pincement sélectionné. LaunchSpace l’a suspendu pour éviter l’ouverture simultanée des deux lanceurs. Ouvrez Réglages Système > Trackpad > Plus de gestes et désactivez Afficher le bureau. Les anciennes versions peuvent l’intituler Launchpad ou Apps.", .german: "„Schreibtisch anzeigen“ in macOS verwendet ebenfalls die gewählte Pinch-Geste. LaunchSpace hat sie pausiert, damit nicht beide Launcher zugleich geöffnet werden. Öffne Systemeinstellungen > Trackpad > Weitere Gesten und deaktiviere „Schreibtisch anzeigen“. Ältere Versionen nennen die Option möglicherweise Launchpad oder Apps.", .arabic: "يستخدم «إظهار سطح المكتب» في macOS إيماءة الضم المحددة أيضًا. أوقف LaunchSpace هذه الإيماءة مؤقتًا لمنع فتح المشغلين معًا. انتقل إلى إعدادات النظام > لوحة التعقب > المزيد من الإيماءات وأوقف «إظهار سطح المكتب». قد تسميها الإصدارات الأقدم Launchpad أو التطبيقات."
         ],
         .openTrackpadSettings: [
             .simplifiedChinese: "打开触控板设置", .traditionalChinese: "打開觸控式軌跡板設定", .japanese: "トラックパッド設定を開く", .korean: "트랙패드 설정 열기",
             .english: "Open Trackpad Settings", .french: "Ouvrir les réglages du trackpad", .german: "Trackpad-Einstellungen öffnen", .arabic: "فتح إعدادات لوحة التعقب"
         ],
         .layoutDescription: [
-            .simplifiedChinese: "OrbitPad 在所有屏幕上保持 7 列、5 行；图标和间距会自动适应屏幕。", .traditionalChinese: "OrbitPad 在所有螢幕上維持 7 欄、5 列；圖示和間距會自動適應螢幕。", .japanese: "OrbitPad はすべての画面で 7 列×5 行を維持し、アイコンと間隔を自動調整します。", .korean: "OrbitPad는 모든 화면에서 7열×5행을 유지하며 아이콘과 간격을 자동 조절합니다.",
-            .english: "OrbitPad keeps a 7-column, 5-row grid on every display and adapts icon size and spacing automatically.", .french: "OrbitPad conserve une grille de 7 colonnes sur 5 lignes et adapte automatiquement les icônes et l’espacement.", .german: "OrbitPad verwendet auf jedem Bildschirm ein Raster mit 7 Spalten und 5 Zeilen und passt Symbolgröße und Abstände automatisch an.", .arabic: "يحافظ OrbitPad على شبكة من 7 أعمدة و5 صفوف على كل شاشة ويضبط حجم الأيقونات والمسافات تلقائيًا."
+            .simplifiedChinese: "LaunchSpace 在所有屏幕上保持 7 列、5 行；图标和间距会自动适应屏幕。", .traditionalChinese: "LaunchSpace 在所有螢幕上維持 7 欄、5 列；圖示和間距會自動適應螢幕。", .japanese: "LaunchSpace はすべての画面で 7 列×5 行を維持し、アイコンと間隔を自動調整します。", .korean: "LaunchSpace는 모든 화면에서 7열×5행을 유지하며 아이콘과 간격을 자동 조절합니다.",
+            .english: "LaunchSpace keeps a 7-column, 5-row grid on every display and adapts icon size and spacing automatically.", .french: "LaunchSpace conserve une grille de 7 colonnes sur 5 lignes et adapte automatiquement les icônes et l’espacement.", .german: "LaunchSpace verwendet auf jedem Bildschirm ein Raster mit 7 Spalten und 5 Zeilen und passt Symbolgröße und Abstände automatisch an.", .arabic: "يحافظ LaunchSpace على شبكة من 7 أعمدة و5 صفوف على كل شاشة ويضبط حجم الأيقونات والمسافات تلقائيًا."
         ],
         .layoutFixedGrid: [
             .simplifiedChinese: "固定网格：7 × 5", .traditionalChinese: "固定網格：7 × 5", .japanese: "固定グリッド：7 × 5", .korean: "고정 그리드: 7 × 5",
@@ -943,8 +1010,8 @@ final class AppSettings: ObservableObject {
             .english: "Layout Data", .french: "Données de disposition", .german: "Layoutdaten", .arabic: "بيانات التخطيط"
         ],
         .openOrbitPad: [
-            .simplifiedChinese: "打开 OrbitPad", .traditionalChinese: "打開 OrbitPad", .japanese: "OrbitPad を開く", .korean: "OrbitPad 열기",
-            .english: "Open OrbitPad", .french: "Ouvrir OrbitPad", .german: "OrbitPad öffnen", .arabic: "فتح OrbitPad"
+            .simplifiedChinese: "打开 LaunchSpace", .traditionalChinese: "打開 LaunchSpace", .japanese: "LaunchSpace を開く", .korean: "LaunchSpace 열기",
+            .english: "Open LaunchSpace", .french: "Ouvrir LaunchSpace", .german: "LaunchSpace öffnen", .arabic: "فتح LaunchSpace"
         ],
         .quit: [
             .simplifiedChinese: "退出", .traditionalChinese: "結束", .japanese: "終了", .korean: "종료",
@@ -967,8 +1034,8 @@ final class AppSettings: ObservableObject {
             .english: "Show in Finder", .french: "Afficher dans le Finder", .german: "Im Finder anzeigen", .arabic: "إظهار في Finder"
         ],
         .removeFromOrbitPad: [
-            .simplifiedChinese: "从 OrbitPad 移除", .traditionalChinese: "從 OrbitPad 移除", .japanese: "OrbitPad から削除", .korean: "OrbitPad에서 제거",
-            .english: "Remove from OrbitPad", .french: "Retirer d’OrbitPad", .german: "Aus OrbitPad entfernen", .arabic: "إزالة من OrbitPad"
+            .simplifiedChinese: "从 LaunchSpace 移除", .traditionalChinese: "從 LaunchSpace 移除", .japanese: "LaunchSpace から削除", .korean: "LaunchSpace에서 제거",
+            .english: "Remove from LaunchSpace", .french: "Retirer de LaunchSpace", .german: "Aus LaunchSpace entfernen", .arabic: "إزالة من LaunchSpace"
         ],
         .rearrange: [
             .simplifiedChinese: "重新排列", .traditionalChinese: "重新排列", .japanese: "並べ替え", .korean: "재정렬",

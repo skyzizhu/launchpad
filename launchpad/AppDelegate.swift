@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowMenuItem: NSMenuItem?
     private var closeWindowMenuItem: NSMenuItem?
     private var quitMenuItem: NSMenuItem?
+    private var shouldAutomaticallyPresentOnLaunch = true
 
     private lazy var settingsActions = SettingsActions(
         refreshApplications: { [weak self] in
@@ -74,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     )
 
-    /// Diagnostic logger: writes to ~/Library/Logs/OrbitPad.log AND stderr, so
+    /// Diagnostic logger: writes to ~/Library/Logs/LaunchSpace.log AND stderr, so
     /// output is visible whether launched via Xcode, `open`, or the binary.
     private func log(_ message: String) {
         let line = "[\(Date())] \(message)\n"
@@ -84,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let dir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("OrbitPad.log", isDirectory: false)
+        let url = dir.appendingPathComponent("LaunchSpace.log", isDirectory: false)
         if FileManager.default.fileExists(atPath: url.path) {
             if let handle = try? FileHandle(forWritingTo: url) {
                 _ = try? handle.seekToEnd()
@@ -100,9 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         log("🟢 applicationDidFinishLaunching")
+        NSApp.appearance = settings.theme.appearance
         UserDefaults.standard.removeObject(forKey: "OrbitPad.demoDockEnabled")
-        let dockPinningResult = DockPinningService.shared.ensureCurrentApplicationIsPinned()
-        log("🟣 Dock pinning: \(dockPinningResult)")
         installMainMenu()
         updateStatusItemVisibility(settings.showMenuBarIcon)
         installSettingsObservation()
@@ -121,8 +121,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TrackpadGestureService.shared.onAction = { [weak self] action in
             guard let self else { return }
             switch action {
-            case .toggle:
-                togglePanel()
             case .show:
                 guard !panel.isVisible || panel.isClosing else { return }
                 presentPanel()
@@ -135,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TrackpadGestureService.shared.onStatusChange = { [weak self] status in
             self?.settings.updateTrackpadServiceStatus(status)
         }
-        TrackpadGestureService.shared.start(preset: settings.trackpadGesture)
+        TrackpadGestureService.shared.start(preset: settings.effectiveTrackpadGesture)
         settings.updateTrackpadServiceStatus(TrackpadGestureService.shared.currentStatus())
         prepareHostView(for: NSScreen.main ?? panel.screen)
 
@@ -156,7 +154,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Show the panel right after launch so first-time users see it works.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard self?.shouldAutomaticallyPresentOnLaunch == true else { return }
             self?.presentPanel()
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let route = urls.first(where: { $0.scheme?.lowercased() == "launchspace" }) else {
+            return
+        }
+
+        shouldAutomaticallyPresentOnLaunch = false
+        switch route.host?.lowercased() {
+        case "settings":
+            showSettingsWindow()
+        case "open":
+            presentPanel()
+        default:
+            break
         }
     }
 
@@ -182,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         settings.refreshGlobalShortcutPermissions(rebuildEventTap: true)
         settings.refreshSystemTrackpadGestureConflict()
+        settings.refreshTrackpadServiceIfNeeded()
         if settingsWindow?.isVisible == true {
             settings.refreshLaunchAtLoginStatus()
         }
@@ -198,14 +214,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
 
-        let openItem = NSMenuItem(
-            title: settings.text(.openOrbitPad),
-            action: #selector(presentPanel),
-            keyEquivalent: ""
-        )
-        openItem.target = self
-        menu.addItem(openItem)
-
         let settingsItem = NSMenuItem(
             title: settings.text(.settings),
             action: #selector(showSettingsWindow),
@@ -213,22 +221,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         settingsItem.target = self
         menu.addItem(settingsItem)
-        menu.addItem(.separator())
-
-        let quitItem = NSMenuItem(
-            title: settings.text(.quit),
-            action: #selector(NSApplication.terminate(_:)),
-            keyEquivalent: ""
-        )
-        quitItem.target = NSApp
-        menu.addItem(quitItem)
         return menu
     }
 
     private func installMainMenu() {
         let mainMenu = NSMenu()
 
-        let applicationMenuItem = NSMenuItem(title: "OrbitPad", action: nil, keyEquivalent: "")
+        let applicationMenuItem = NSMenuItem(title: "LaunchSpace", action: nil, keyEquivalent: "")
         let applicationMenu = NSMenu()
         let settingsItem = NSMenuItem(
             title: settings.text(.settings),
@@ -278,11 +277,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let button = item.button
-        button?.image = NSImage(
-            systemSymbolName: "circle.grid.3x3.fill",
-            accessibilityDescription: "OrbitPad"
-        )
-        button?.image?.isTemplate = true
+        if let sourceImage = NSApp.applicationIconImage,
+           let statusImage = sourceImage.copy() as? NSImage {
+            statusImage.size = NSSize(width: 20, height: 20)
+            statusImage.isTemplate = false
+            button?.image = statusImage
+        }
+        button?.imageScaling = .scaleProportionallyDown
+        button?.imagePosition = .imageOnly
+        button?.setAccessibilityLabel("LaunchSpace")
         button?.target = self
         button?.action = #selector(handleStatusItemClick(_:))
         button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -417,7 +420,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(settings)
                 .environment(\.layoutDirection, settings.layoutDirection)
                 .environment(\.locale, settings.locale)
-                .preferredColorScheme(settings.colorScheme)
         )
 
         settingsWindow = window
@@ -429,7 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let settingsWindow else { return false }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "OrbitPad Layout.json"
+        panel.nameFieldStringValue = "LaunchSpace Layout.json"
         panel.canCreateDirectories = true
 
         guard await beginSheet(panel, for: settingsWindow) == .OK,
@@ -681,6 +683,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return true
         }
 
+        // The monitor is application-wide, but launcher navigation belongs to
+        // the full-screen panel only. Let settings fields, shortcut recording,
+        // and ordinary macOS window commands receive their native key events.
+        guard panel.isVisible else { return false }
+
         if event.modifierFlags.contains(.command),
            event.charactersIgnoringModifiers?.lowercased() == "f" {
             NotificationCenter.default.post(name: .orbitPadFocusSearch, object: nil)
@@ -697,6 +704,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let textInputActive = isTextInputActive(in: event.window)
+        if textInputActive,
+           event.modifierFlags.contains(.command),
+           event.modifierFlags.intersection([.option, .control, .shift]).isEmpty,
+           (event.keyCode == 0 || event.charactersIgnoringModifiers?.lowercased() == "a"),
+           selectAllInActiveTextInput(in: event.window) {
+            return true
+        }
+
         if panel.isVisible,
            viewModel.openFolder != nil,
            !textInputActive {
@@ -816,7 +831,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return String(describing: type(of: responder)).contains("FieldEditor")
     }
 
+    private func selectAllInActiveTextInput(in window: NSWindow?) -> Bool {
+        if let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor {
+            editor.selectAll(nil)
+            return true
+        }
+        if let field = window?.firstResponder as? NSTextField,
+           let editor = field.currentEditor() {
+            editor.selectAll(nil)
+            return true
+        }
+        return NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+    }
+
     private func handleFlagsChanged(_ event: NSEvent) {
+        guard panel.isVisible else {
+            viewModel.isEditing = false
+            return
+        }
         viewModel.isEditing = event.modifierFlags.contains(.option)
     }
 
@@ -901,6 +933,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitMenuItem?.title = settings.text(.quit)
         NSApp.windowsMenu?.title = settings.text(.window)
         let appearance = settings.theme.appearance
+        NSApp.appearance = appearance
         settingsWindow?.appearance = appearance
         statusMenuWindow?.appearance = appearance
         panel.appearance = appearance
@@ -926,6 +959,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 await self?.viewModel.refreshCatalog(force: true)
+            }
+        }
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                TrackpadGestureService.shared.restartAfterWake(
+                    preset: self.settings.effectiveTrackpadGesture
+                )
+                self.settings.updateTrackpadServiceStatus(
+                    TrackpadGestureService.shared.currentStatus()
+                )
+                self.settings.refreshSystemTrackpadGestureConflict()
             }
         }
 

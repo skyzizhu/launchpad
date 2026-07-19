@@ -1,20 +1,20 @@
-# OrbitPad: A Native macOS App Launcher
+# LaunchSpace: A Native macOS App Launcher
 
 [简体中文](README.zh-CN.md) | **English**
 
-OrbitPad is a fast, native macOS app launcher and application organizer built with SwiftUI and AppKit. It brings a spacious, keyboard-friendly app grid, folders, search, drag-and-drop organization, trackpad gestures, and persistent layouts to macOS 15 and later.
+LaunchSpace is a fast, native macOS app launcher and application organizer built with SwiftUI and AppKit. It brings a spacious, keyboard-friendly app grid, folders, search, drag-and-drop organization, trackpad gestures, and persistent layouts to macOS 15 and later.
 
-> OrbitPad is an independent project. It is not affiliated with, endorsed by, or distributed by Apple Inc. Apple, macOS, and App Store are trademarks of Apple Inc.
+> LaunchSpace is an independent project. It is not affiliated with, endorsed by, or distributed by Apple Inc. Apple, macOS, and App Store are trademarks of Apple Inc.
 
 ![macOS 15+](https://img.shields.io/badge/macOS-15%2B-111111?logo=apple)
 ![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)
 ![SwiftUI + AppKit](https://img.shields.io/badge/UI-SwiftUI%20%2B%20AppKit-0A84FF)
 
-![OrbitPad app launcher preview](assets/app-store/preview-en-01-home.png)
+![LaunchSpace app launcher preview](assets/app-store/preview-en-01-home.png)
 
-## Why OrbitPad?
+## Why LaunchSpace?
 
-OrbitPad is designed for people who want a visual macOS application launcher without giving up native performance or precise keyboard control. It scans installed `.app` bundles, displays their real icons and localized names, and keeps your custom page and folder layout between launches.
+LaunchSpace is designed for people who want a visual macOS application launcher without giving up native performance or precise keyboard control. It scans installed `.app` bundles, displays their real icons and localized names, and keeps your custom page and folder layout between launches.
 
 ### Highlights
 
@@ -25,7 +25,7 @@ OrbitPad is designed for people who want a visual macOS application launcher wit
 - **Trackpad and Magic Mouse paging** with gesture-following horizontal movement.
 - **Drag-and-drop organization** for reordering apps, creating folders, and moving apps in or out of folders.
 - **Persistent layout** stored as debounced Codable JSON.
-- **Multi-display support** that opens OrbitPad on the display where it was invoked.
+- **Multi-display support** that opens LaunchSpace on the display where it was invoked.
 - **Accessibility support** including VoiceOver labels and Reduce Motion behavior.
 - **Localized interface** for English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German, and Arabic.
 
@@ -57,7 +57,7 @@ xcodebuild \
   build
 ```
 
-OrbitPad scans these locations asynchronously:
+LaunchSpace scans these locations asynchronously:
 
 ```text
 /Applications
@@ -70,8 +70,8 @@ OrbitPad scans these locations asynchronously:
 
 | Input | Action |
 |---|---|
-| Configured global shortcut | Show or hide OrbitPad |
-| `Escape` | Close a dialog or folder, clear search, then hide OrbitPad |
+| Configured global shortcut | Show or hide LaunchSpace |
+| `Escape` | Close a dialog or folder, clear search, then hide LaunchSpace |
 | Arrow keys | Move the current selection |
 | `Return` | Open the selected app or folder |
 | `Tab` / `Shift-Tab` | Move through search results |
@@ -93,10 +93,10 @@ Global shortcuts and gestures can be configured in **Settings → Shortcuts & Ge
 
 ## Data and Privacy
 
-OrbitPad works locally. It reads installed application bundle metadata and icons, then stores layout data at:
+LaunchSpace works locally. It reads installed application bundle metadata and icons, then stores layout data at:
 
 ```text
-~/Library/Application Support/OrbitPad/layout.json
+~/Library/Application Support/LaunchSpace/layout.json
 ```
 
 The project does not require an account or upload the application catalog. Deleting `layout.json` resets the arrangement on the next launch.
@@ -147,7 +147,7 @@ The development build currently contains optional integrations that are unsuitab
 ## Roadmap
 
 - Optional iCloud layout synchronization
-- Import and export of user-created OrbitPad layouts
+- Import and export of user-created LaunchSpace layouts
 - Configurable grid density
 - Smart grouping and suggested folders
 - Additional keyboard customization
@@ -158,4 +158,4 @@ Issues and focused pull requests are welcome. Please describe the macOS version,
 
 ## Name and Assets
 
-The OrbitPad name, icon, and visual assets are original project assets. Installed application icons remain the property of their respective owners and are shown only as local launcher content.
+The LaunchSpace name, icon, and visual assets are original project assets. Installed application icons remain the property of their respective owners and are shown only as local launcher content.

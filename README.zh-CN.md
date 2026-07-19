@@ -1,20 +1,20 @@
-# OrbitPad：原生 macOS 应用启动器
+# LaunchSpace：原生 macOS 应用启动器
 
 **简体中文** | [English](README.md)
 
-OrbitPad 是一款使用 SwiftUI 与 AppKit 构建的原生 macOS 应用启动器和应用整理工具。它为 macOS 15 及以上系统提供宽松的应用网格、文件夹、搜索、拖拽整理、触控板手势、键盘操作和持久化布局。
+LaunchSpace 是一款使用 SwiftUI 与 AppKit 构建的原生 macOS 应用启动器和应用整理工具。它为 macOS 15 及以上系统提供宽松的应用网格、文件夹、搜索、拖拽整理、触控板手势、键盘操作和持久化布局。
 
-> OrbitPad 是独立项目，与 Apple Inc. 没有关联，也未获得其认可或发行。Apple、macOS 和 App Store 是 Apple Inc. 的商标。
+> LaunchSpace 是独立项目，与 Apple Inc. 没有关联，也未获得其认可或发行。Apple、macOS 和 App Store 是 Apple Inc. 的商标。
 
 ![macOS 15+](https://img.shields.io/badge/macOS-15%2B-111111?logo=apple)
 ![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)
 ![SwiftUI + AppKit](https://img.shields.io/badge/UI-SwiftUI%20%2B%20AppKit-0A84FF)
 
-![OrbitPad 应用启动器预览](assets/app-store/preview-zh-01-home.png)
+![LaunchSpace 应用启动器预览](assets/app-store/preview-zh-01-home.png)
 
-## 为什么选择 OrbitPad？
+## 为什么选择 LaunchSpace？
 
-OrbitPad 面向希望通过视觉网格快速寻找应用，同时又重视原生性能和键盘效率的 macOS 用户。它会扫描本机安装的 `.app`，显示真实图标和本地化名称，并在后续启动时严格恢复用户调整后的页面与文件夹布局。
+LaunchSpace 面向希望通过视觉网格快速寻找应用，同时又重视原生性能和键盘效率的 macOS 用户。它会扫描本机安装的 `.app`，显示真实图标和本地化名称，并在后续启动时严格恢复用户调整后的页面与文件夹布局。
 
 ### 主要特性
 
@@ -57,7 +57,7 @@ xcodebuild \
   build
 ```
 
-OrbitPad 会异步扫描：
+LaunchSpace 会异步扫描：
 
 ```text
 /Applications
@@ -70,8 +70,8 @@ OrbitPad 会异步扫描：
 
 | 输入 | 操作 |
 |---|---|
-| 用户设置的全局快捷键 | 显示或隐藏 OrbitPad |
-| `Escape` | 依次关闭弹框、文件夹、清空搜索并隐藏 OrbitPad |
+| 用户设置的全局快捷键 | 显示或隐藏 LaunchSpace |
+| `Escape` | 依次关闭弹框、文件夹、清空搜索并隐藏 LaunchSpace |
 | 方向键 | 移动当前选中项 |
 | `Return` | 打开选中的应用或文件夹 |
 | `Tab` / `Shift-Tab` | 在搜索结果之间切换 |
@@ -93,10 +93,10 @@ OrbitPad 会异步扫描：
 
 ## 数据与隐私
 
-OrbitPad 在本机工作。它读取已安装应用的 Bundle 信息和图标，并将布局保存在：
+LaunchSpace 在本机工作。它读取已安装应用的 Bundle 信息和图标，并将布局保存在：
 
 ```text
-~/Library/Application Support/OrbitPad/layout.json
+~/Library/Application Support/LaunchSpace/layout.json
 ```
 
 项目不要求账户，也不会上传应用目录。删除 `layout.json` 后，下次启动会重新初始化排列。
@@ -158,4 +158,4 @@ xcodebuild \
 
 ## 名称与素材
 
-OrbitPad 名称、图标和视觉素材为项目原创。已安装应用的图标属于各自权利人，仅作为本机启动器内容展示。
+LaunchSpace 名称、图标和视觉素材为项目原创。已安装应用的图标属于各自权利人，仅作为本机启动器内容展示。

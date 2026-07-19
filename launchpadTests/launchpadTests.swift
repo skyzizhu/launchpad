@@ -246,6 +246,7 @@ final class launchpadTests: XCTestCase {
     @MainActor
     func testEverySupportedLanguageHasEveryTranslation() {
         XCTAssertEqual(AppSettings.missingLocalizationEntries, [])
+        XCTAssertEqual(AppSettings.localizationFormatMismatches, [])
     }
 
     @MainActor
@@ -263,6 +264,11 @@ final class launchpadTests: XCTestCase {
     func testRecordedHotkeyDisplayAndConflictDetection() {
         XCTAssertEqual(Hotkey.defaultF4.displayName, "F4")
         XCTAssertFalse(Hotkey.defaultF4.isLikelySystemShortcut)
+        XCTAssertEqual(Hotkey.commandF4.displayName, "⌘F4")
+        XCTAssertEqual(
+            AppSettings.HotkeyPreset.persistedValue("f4"),
+            .commandF4
+        )
 
         let commandSpace = Hotkey(keyCode: 0x31, modifiers: 0x0100)
         XCTAssertEqual(commandSpace.displayName, "⌘Space")
@@ -329,6 +335,22 @@ final class launchpadTests: XCTestCase {
                 current: .defaultF4,
                 subtype: 8,
                 data: (13 << 16) | (0x0B << 8)
+            )
+        )
+        XCTAssertTrue(
+            HotkeyService.matchesLaunchPanelKey(
+                current: .commandF4,
+                subtype: 8,
+                data: legacyLaunchpadKeyDown,
+                modifiers: 0x0100
+            )
+        )
+        XCTAssertFalse(
+            HotkeyService.matchesLaunchPanelKey(
+                current: .commandF4,
+                subtype: 8,
+                data: legacyLaunchpadKeyDown,
+                modifiers: 0
             )
         )
     }
@@ -464,27 +486,6 @@ final class launchpadTests: XCTestCase {
         )
     }
 
-    func testThreeFingerTapTogglesOnceWhenTouchesEnd() {
-        var recognizer = TrackpadGestureRecognizer()
-        let touches = makeTouches(count: 3, scale: 1)
-
-        XCTAssertNil(
-            recognizer.consume(
-                samples: touches,
-                timestamp: 1,
-                preset: .threeFingerTap
-            )
-        )
-        XCTAssertEqual(
-            recognizer.consume(
-                samples: [],
-                timestamp: 1.12,
-                preset: .threeFingerTap
-            ),
-            .toggle
-        )
-    }
-
     func testShortFourFingerPinchShowsOrbitPad() {
         var recognizer = TrackpadGestureRecognizer()
 
@@ -575,11 +576,78 @@ final class launchpadTests: XCTestCase {
         )
     }
 
+    func testPinchRequiresFourConcurrentTouches() {
+        var recognizer = TrackpadGestureRecognizer()
+        XCTAssertNil(
+            recognizer.consume(
+                samples: makeTouches(count: 3, scale: 1),
+                timestamp: 12,
+                preset: .fourFingerPinch
+            )
+        )
+        XCTAssertNil(
+            recognizer.consume(
+                samples: makeTouches(count: 3, scale: 0.6),
+                timestamp: 12.14,
+                preset: .fourFingerPinch
+            )
+        )
+    }
+
+    func testThumbAndFourFingersRequiresFiveTouches() {
+        var recognizer = TrackpadGestureRecognizer()
+        XCTAssertNil(
+            recognizer.consume(
+                samples: makeTouches(count: 5, scale: 1),
+                timestamp: 13,
+                preset: .fiveFingerPinch
+            )
+        )
+        XCTAssertEqual(
+            recognizer.consume(
+                samples: makeTouches(count: 5, scale: 0.70),
+                timestamp: 13.14,
+                preset: .fiveFingerPinch
+            ),
+            .show
+        )
+
+        var wrongCount = TrackpadGestureRecognizer()
+        XCTAssertNil(
+            wrongCount.consume(
+                samples: makeTouches(count: 4, scale: 1),
+                timestamp: 14,
+                preset: .fiveFingerPinch
+            )
+        )
+        XCTAssertNil(
+            wrongCount.consume(
+                samples: makeTouches(count: 4, scale: 0.60),
+                timestamp: 14.14,
+                preset: .fiveFingerPinch
+            )
+        )
+    }
+
     @MainActor
     func testShortcutAndTrackpadDefaults() {
-        XCTAssertEqual(AppSettings.defaultHotkeyPreset, .f4)
-        XCTAssertEqual(AppSettings.defaultTrackpadGesture, .disabled)
+        XCTAssertEqual(AppSettings.defaultHotkeyPreset, .commandF4)
+        XCTAssertEqual(AppSettings.defaultTrackpadGesture, .fourFingerPinch)
         XCTAssertTrue(AppSettings.defaultShowMenuBarIcon)
+        XCTAssertEqual(
+            AppSettings.resolvedTrackpadGesturePreference(
+                storedValue: .disabled,
+                migrationApplied: false
+            ),
+            .fourFingerPinch
+        )
+        XCTAssertEqual(
+            AppSettings.resolvedTrackpadGesturePreference(
+                storedValue: .disabled,
+                migrationApplied: true
+            ),
+            .disabled
+        )
     }
 
     func testSystemAppsGestureConflictDetection() {
@@ -587,25 +655,6 @@ final class launchpadTests: XCTestCase {
         XCTAssertFalse(SystemTrackpadGesturePreferences.isAppsPinchGestureEnabled(values: [0, 0]))
         XCTAssertTrue(SystemTrackpadGesturePreferences.isAppsPinchGestureEnabled(values: [2]))
         XCTAssertTrue(SystemTrackpadGesturePreferences.isAppsPinchGestureEnabled(values: [0, 2]))
-    }
-
-    @MainActor
-    func testDockTileUsesFullFileURLAndDetectsExistingApplication() throws {
-        let url = URL(fileURLWithPath: "/Applications/OrbitPad.app", isDirectory: true)
-        let tile = DockPinningService.makeDockTile(for: url)
-
-        XCTAssertTrue(DockPinningService.containsApplication(at: url, in: [tile]))
-        XCTAssertFalse(
-            DockPinningService.containsApplication(
-                at: URL(fileURLWithPath: "/Applications/Another.app", isDirectory: true),
-                in: [tile]
-            )
-        )
-
-        let tileData = try XCTUnwrap(tile["tile-data"] as? [String: Any])
-        let fileData = try XCTUnwrap(tileData["file-data"] as? [String: Any])
-        XCTAssertEqual(fileData["_CFURLStringType"] as? Int, 15)
-        XCTAssertEqual(fileData["_CFURLString"] as? String, url.absoluteString)
     }
 
     private func makeApp(id: String) -> AppItem {
@@ -619,7 +668,8 @@ final class launchpadTests: XCTestCase {
 
     private func makeTouches(count: Int, scale: Float) -> [TrackpadTouchSample] {
         let points: [(Float, Float)] = [
-            (-0.12, -0.08), (0.12, -0.08), (-0.12, 0.08), (0.12, 0.08)
+            (-0.12, -0.08), (0.12, -0.08), (-0.12, 0.08), (0.12, 0.08),
+            (0, -0.16)
         ]
         return points.prefix(count).enumerated().map { index, point in
             TrackpadTouchSample(

@@ -6,7 +6,20 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		442E7BC1BF8104E377F89A2D /* LaunchSpaceDockTilePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1A1452E1C718B46EC4C733 /* LaunchSpaceDockTilePlugin.swift */; };
+		70257537C4284AA198324C64 /* LaunchSpaceDockTile.docktileplugin in Embed Dock Tile Plug-in */ = {isa = PBXBuildFile; fileRef = 4A93AB821FA2C652E18E668C /* LaunchSpaceDockTile.docktileplugin */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		BC8D11430F0112DD291BA4A7 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AB0D520D64AABADCEBCE445B /* Cocoa.framework */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
+		5DF93B7D9C5CD691A3AF591A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6C8C98BA2FF9422B00043C61 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5C405806255A319A9B5087E4;
+			remoteInfo = LaunchSpaceDockTilePlugin;
+		};
 		6C8C98D32FF9422D00043C61 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 6C8C98BA2FF9422B00043C61 /* Project object */;
@@ -23,10 +36,28 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		ADF05829220E3426F157E55A /* Embed Dock Tile Plug-in */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				70257537C4284AA198324C64 /* LaunchSpaceDockTile.docktileplugin in Embed Dock Tile Plug-in */,
+			);
+			name = "Embed Dock Tile Plug-in";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
-		6C8C98C22FF9422B00043C61 /* OrbitPad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OrbitPad.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4A93AB821FA2C652E18E668C /* LaunchSpaceDockTile.docktileplugin */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LaunchSpaceDockTile.docktileplugin; sourceTree = BUILT_PRODUCTS_DIR; };
+		5C1A1452E1C718B46EC4C733 /* LaunchSpaceDockTilePlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LaunchSpaceDockTilePlugin.swift; sourceTree = "<group>"; };
+		6C8C98C22FF9422B00043C61 /* LaunchSpace.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LaunchSpace.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6C8C98D22FF9422D00043C61 /* launchpadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = launchpadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6C8C98DC2FF9422D00043C61 /* launchpadUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = launchpadUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AB0D520D64AABADCEBCE445B /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		DA6DF06CB8CF7177811D2FEF /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -61,6 +92,14 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		571E07F63AA3462B8C09AEF0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BC8D11430F0112DD291BA4A7 /* Cocoa.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		6C8C98BF2FF9422B00043C61 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -85,6 +124,31 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		25CB187E4A1B81AC69B4B2D4 /* LaunchSpaceDockTilePlugin */ = {
+			isa = PBXGroup;
+			children = (
+				5C1A1452E1C718B46EC4C733 /* LaunchSpaceDockTilePlugin.swift */,
+				DA6DF06CB8CF7177811D2FEF /* Info.plist */,
+			);
+			path = LaunchSpaceDockTilePlugin;
+			sourceTree = "<group>";
+		};
+		281A5BAE7708E843FE73FDC2 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				49805935F7B87E78A163B231 /* OS X */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		49805935F7B87E78A163B231 /* OS X */ = {
+			isa = PBXGroup;
+			children = (
+				AB0D520D64AABADCEBCE445B /* Cocoa.framework */,
+			);
+			name = "OS X";
+			sourceTree = "<group>";
+		};
 		6C8C98B92FF9422B00043C61 = {
 			isa = PBXGroup;
 			children = (
@@ -92,15 +156,18 @@
 				6C8C98D52FF9422D00043C61 /* launchpadTests */,
 				6C8C98DF2FF9422D00043C61 /* launchpadUITests */,
 				6C8C98C32FF9422B00043C61 /* Products */,
+				25CB187E4A1B81AC69B4B2D4 /* LaunchSpaceDockTilePlugin */,
+				281A5BAE7708E843FE73FDC2 /* Frameworks */,
 			);
 			sourceTree = "<group>";
 		};
 		6C8C98C32FF9422B00043C61 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				6C8C98C22FF9422B00043C61 /* OrbitPad.app */,
+				6C8C98C22FF9422B00043C61 /* LaunchSpace.app */,
 				6C8C98D22FF9422D00043C61 /* launchpadTests.xctest */,
 				6C8C98DC2FF9422D00043C61 /* launchpadUITests.xctest */,
+				4A93AB821FA2C652E18E668C /* LaunchSpaceDockTile.docktileplugin */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -108,6 +175,23 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		5C405806255A319A9B5087E4 /* LaunchSpaceDockTilePlugin */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E1CE6EDBEABC817DB9FD6505 /* Build configuration list for PBXNativeTarget "LaunchSpaceDockTilePlugin" */;
+			buildPhases = (
+				6796B25222CF0CE687CBF58E /* Sources */,
+				571E07F63AA3462B8C09AEF0 /* Frameworks */,
+				25319F399E21F300E825413C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LaunchSpaceDockTilePlugin;
+			productName = LaunchSpaceDockTilePlugin;
+			productReference = 4A93AB821FA2C652E18E668C /* LaunchSpaceDockTile.docktileplugin */;
+			productType = "com.apple.product-type.bundle";
+		};
 		6C8C98C12FF9422B00043C61 /* launchpad */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 6C8C98E62FF9422D00043C61 /* Build configuration list for PBXNativeTarget "launchpad" */;
@@ -115,19 +199,19 @@
 				6C8C98BE2FF9422B00043C61 /* Sources */,
 				6C8C98BF2FF9422B00043C61 /* Frameworks */,
 				6C8C98C02FF9422B00043C61 /* Resources */,
+				ADF05829220E3426F157E55A /* Embed Dock Tile Plug-in */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				D694E99D2B60BDAC92928027 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				6C8C98C42FF9422B00043C61 /* launchpad */,
 			);
 			name = launchpad;
-			packageProductDependencies = (
-			);
 			productName = launchpad;
-			productReference = 6C8C98C22FF9422B00043C61 /* OrbitPad.app */;
+			productReference = 6C8C98C22FF9422B00043C61 /* LaunchSpace.app */;
 			productType = "com.apple.product-type.application";
 		};
 		6C8C98D12FF9422D00043C61 /* launchpadTests */ = {
@@ -147,8 +231,6 @@
 				6C8C98D52FF9422D00043C61 /* launchpadTests */,
 			);
 			name = launchpadTests;
-			packageProductDependencies = (
-			);
 			productName = launchpadTests;
 			productReference = 6C8C98D22FF9422D00043C61 /* launchpadTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -170,8 +252,6 @@
 				6C8C98DF2FF9422D00043C61 /* launchpadUITests */,
 			);
 			name = launchpadUITests;
-			packageProductDependencies = (
-			);
 			productName = launchpadUITests;
 			productReference = 6C8C98DC2FF9422D00043C61 /* launchpadUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
@@ -216,11 +296,19 @@
 				6C8C98C12FF9422B00043C61 /* launchpad */,
 				6C8C98D12FF9422D00043C61 /* launchpadTests */,
 				6C8C98DB2FF9422D00043C61 /* launchpadUITests */,
+				5C405806255A319A9B5087E4 /* LaunchSpaceDockTilePlugin */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		25319F399E21F300E825413C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		6C8C98C02FF9422B00043C61 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -245,6 +333,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		6796B25222CF0CE687CBF58E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				442E7BC1BF8104E377F89A2D /* LaunchSpaceDockTilePlugin.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		6C8C98BE2FF9422B00043C61 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -279,9 +375,39 @@
 			target = 6C8C98C12FF9422B00043C61 /* launchpad */;
 			targetProxy = 6C8C98DD2FF9422D00043C61 /* PBXContainerItemProxy */;
 		};
+		D694E99D2B60BDAC92928027 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = LaunchSpaceDockTilePlugin;
+			target = 5C405806255A319A9B5087E4 /* LaunchSpaceDockTilePlugin */;
+			targetProxy = 5DF93B7D9C5CD691A3AF591A /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		528DBDC56ABE272A57EBD86B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = LaunchSpaceDockTilePlugin/LaunchSpaceDockTilePlugin.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 5X9FV29QBX;
+				ENABLE_APP_SANDBOX = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LaunchSpaceDockTilePlugin/Info.plist;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.iashes.launchpad.DockTilePlugin;
+				PRODUCT_MODULE_NAME = LaunchSpaceDockTilePlugin;
+				PRODUCT_NAME = LaunchSpaceDockTile;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				WRAPPER_EXTENSION = docktileplugin;
+			};
+			name = Release;
+		};
 		6C8C98E42FF9422D00043C61 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -411,10 +537,20 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 5X9FV29QBX;
-				ENABLE_APP_SANDBOX = NO;
+				ENABLE_APP_SANDBOX = YES;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_DEBUG_DYLIB_SUPPORT = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				EXCLUDED_SOURCE_FILE_NAMES = Info.plist;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -428,7 +564,8 @@
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.iashes.launchpad;
-				PRODUCT_NAME = OrbitPad;
+				PRODUCT_MODULE_NAME = OrbitPad;
+				PRODUCT_NAME = LaunchSpace;
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -447,10 +584,20 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 5X9FV29QBX;
-				ENABLE_APP_SANDBOX = NO;
+				ENABLE_APP_SANDBOX = YES;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_DEBUG_DYLIB_SUPPORT = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				EXCLUDED_SOURCE_FILE_NAMES = Info.plist;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -464,7 +611,8 @@
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.iashes.launchpad;
-				PRODUCT_NAME = OrbitPad;
+				PRODUCT_MODULE_NAME = OrbitPad;
+				PRODUCT_NAME = LaunchSpace;
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -491,7 +639,7 @@
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OrbitPad.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OrbitPad";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LaunchSpace.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/LaunchSpace";
 			};
 			name = Debug;
 		};
@@ -512,7 +660,7 @@
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OrbitPad.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OrbitPad";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LaunchSpace.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/LaunchSpace";
 			};
 			name = Release;
 		};
@@ -556,6 +704,30 @@
 			};
 			name = Release;
 		};
+		DF2FE10660613EAE7426F17A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = LaunchSpaceDockTilePlugin/LaunchSpaceDockTilePlugin.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 5X9FV29QBX;
+				ENABLE_APP_SANDBOX = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LaunchSpaceDockTilePlugin/Info.plist;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Bundles";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.iashes.launchpad.DockTilePlugin;
+				PRODUCT_MODULE_NAME = LaunchSpaceDockTilePlugin;
+				PRODUCT_NAME = LaunchSpaceDockTile;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				WRAPPER_EXTENSION = docktileplugin;
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -591,6 +763,15 @@
 			buildConfigurations = (
 				6C8C98ED2FF9422D00043C61 /* Debug */,
 				6C8C98EE2FF9422D00043C61 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E1CE6EDBEABC817DB9FD6505 /* Build configuration list for PBXNativeTarget "LaunchSpaceDockTilePlugin" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				528DBDC56ABE272A57EBD86B /* Release */,
+				DF2FE10660613EAE7426F17A /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

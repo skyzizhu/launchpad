@@ -16,13 +16,22 @@ actor LayoutRepository {
 
     init() {
         let fm = FileManager.default
-        let dir = (try? fm.url(for: .applicationSupportDirectory,
-                               in: .userDomainMask,
-                               appropriateFor: nil,
-                               create: true))?
-            .appendingPathComponent("OrbitPad", isDirectory: true) ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let supportDirectory = (try? fm.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )) ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let dir = supportDirectory.appendingPathComponent("LaunchSpace", isDirectory: true)
+        let legacyFileURL = supportDirectory
+            .appendingPathComponent("OrbitPad", isDirectory: true)
+            .appendingPathComponent("layout.json", isDirectory: false)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        self.fileURL = dir.appendingPathComponent("layout.json", isDirectory: false)
+        let fileURL = dir.appendingPathComponent("layout.json", isDirectory: false)
+        if !fm.fileExists(atPath: fileURL.path), fm.fileExists(atPath: legacyFileURL.path) {
+            try? fm.copyItem(at: legacyFileURL, to: fileURL)
+        }
+        self.fileURL = fileURL
     }
 
     /// Synchronous read of the on-disk layout, or an empty layout if none.

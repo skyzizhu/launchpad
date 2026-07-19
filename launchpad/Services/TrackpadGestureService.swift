@@ -15,28 +15,28 @@ import Foundation
 enum TrackpadGesturePreset: String, CaseIterable, Identifiable, Sendable {
     case disabled
     case fourFingerPinch
-    case threeFingerTap
-    case fourFingerTap
+    case fiveFingerPinch
 
     var id: String { rawValue }
 }
 
 enum TrackpadGestureAction: Equatable, Sendable {
-    case toggle
     case show
     case hide
 }
 
 enum SystemTrackpadGesturePreferences {
-    private static let appsPinchKey = "TrackpadFourFingerPinchGesture"
+    private static let fourFingerAppsPinchKey = "TrackpadFourFingerPinchGesture"
+    private static let fiveFingerAppsPinchKey = "TrackpadFiveFingerPinchGesture"
     private static let preferenceDomains = [
         "com.apple.AppleMultitouchTrackpad",
         "com.apple.driver.AppleBluetoothMultitouch.trackpad"
     ]
 
-    static func isAppsPinchGestureEnabled() -> Bool {
-        isAppsPinchGestureEnabled(
-            values: preferenceDomains.compactMap { preferenceValue(in: $0) }
+    static func isAppsPinchGestureEnabled(for preset: TrackpadGesturePreset) -> Bool {
+        guard let key = preferenceKey(for: preset) else { return false }
+        return isAppsPinchGestureEnabled(
+            values: preferenceDomains.compactMap { preferenceValue(for: key, in: $0) }
         )
     }
 
@@ -44,10 +44,18 @@ enum SystemTrackpadGesturePreferences {
         values.contains { $0 != 0 }
     }
 
-    private static func preferenceValue(in domain: String) -> Int? {
+    private static func preferenceKey(for preset: TrackpadGesturePreset) -> String? {
+        switch preset {
+        case .disabled: return nil
+        case .fourFingerPinch: return fourFingerAppsPinchKey
+        case .fiveFingerPinch: return fiveFingerAppsPinchKey
+        }
+    }
+
+    private static func preferenceValue(for key: String, in domain: String) -> Int? {
         let applicationID = domain as CFString
         CFPreferencesAppSynchronize(applicationID)
-        return (CFPreferencesCopyAppValue(appsPinchKey as CFString, applicationID) as? NSNumber)?
+        return (CFPreferencesCopyAppValue(key as CFString, applicationID) as? NSNumber)?
             .intValue
     }
 }
@@ -71,6 +79,8 @@ final class TrackpadGestureService: @unchecked Sendable {
     )
     private var preset: TrackpadGesturePreset = .disabled
     private var recognizer = TrackpadGestureRecognizer()
+    private var recognitionGeneration: UInt = 0
+    private var activeDeviceAddresses = Set<UInt>()
 
     private var frameworkHandle: UnsafeMutableRawPointer?
     private var functions: MultitouchFunctions?
@@ -81,11 +91,13 @@ final class TrackpadGestureService: @unchecked Sendable {
     private init() {}
 
     func start(preset: TrackpadGesturePreset) {
-        stopDevices()
         recognitionQueue.sync {
+            recognitionGeneration &+= 1
             self.preset = preset
             recognizer.reset()
+            activeDeviceAddresses.removeAll()
         }
+        stopDevices()
 
         guard preset != .disabled else {
             publish(.disabled)
@@ -115,6 +127,10 @@ final class TrackpadGestureService: @unchecked Sendable {
             }
             return true
         }
+        let addresses = Set(devices.map { UInt(bitPattern: $0) })
+        recognitionQueue.sync {
+            activeDeviceAddresses = addresses
+        }
         publish(devices.isEmpty ? .failed : .running)
     }
 
@@ -122,12 +138,28 @@ final class TrackpadGestureService: @unchecked Sendable {
         start(preset: preset)
     }
 
+    func retryIfNeeded(preset: TrackpadGesturePreset) {
+        guard preset != .disabled else {
+            if status != .disabled { start(preset: .disabled) }
+            return
+        }
+        guard status != .running else { return }
+        start(preset: preset)
+    }
+
+    func restartAfterWake(preset: TrackpadGesturePreset) {
+        guard preset != .disabled else { return }
+        start(preset: preset)
+    }
+
     func stop() {
-        stopDevices()
         recognitionQueue.sync {
+            recognitionGeneration &+= 1
             preset = .disabled
             recognizer.reset()
+            activeDeviceAddresses.removeAll()
         }
+        stopDevices()
         publish(.disabled)
         if let frameworkHandle {
             dlclose(frameworkHandle)
@@ -141,10 +173,13 @@ final class TrackpadGestureService: @unchecked Sendable {
     }
 
     fileprivate func receiveFrame(
+        device: MTDeviceRef?,
         touches: UnsafeMutableRawPointer?,
         count: Int,
         timestamp: Double
     ) {
+        guard let device else { return }
+        let deviceAddress = UInt(bitPattern: device)
         let safeCount = min(max(count, 0), 16)
         var samples: [TrackpadTouchSample] = []
         samples.reserveCapacity(safeCount)
@@ -166,14 +201,25 @@ final class TrackpadGestureService: @unchecked Sendable {
 
         recognitionQueue.async { [weak self] in
             guard let self,
+                  activeDeviceAddresses.contains(deviceAddress) else { return }
+            let generation = recognitionGeneration
+            guard
                   let action = recognizer.consume(
                     samples: samples,
                     timestamp: timestamp,
                     preset: preset
                   ) else { return }
             DispatchQueue.main.async { [weak self] in
-                self?.onAction?(action)
+                guard let self,
+                      self.isCurrentGeneration(generation) else { return }
+                self.onAction?(action)
             }
+        }
+    }
+
+    private func isCurrentGeneration(_ generation: UInt) -> Bool {
+        recognitionQueue.sync {
+            recognitionGeneration == generation
         }
     }
 
@@ -240,18 +286,11 @@ final class TrackpadGestureService: @unchecked Sendable {
 
 struct TrackpadGestureRecognizer {
     private enum Configuration {
-        static let minimumTapDuration: TimeInterval = 0.035
-        static let maximumTapDuration: TimeInterval = 0.34
-        static let maximumTapTravel: Float = 0.045
         static let pinchInScale: Float = 0.74
         static let pinchOutScale: Float = 1.26
         static let triggerCooldown: TimeInterval = 0.42
     }
 
-    private var startedAt: Double?
-    private var initialCentroid: SIMD2<Float>?
-    private var maximumFingerCount = 0
-    private var maximumCentroidTravel: Float = 0
     private var initialPinchRadius: Float?
     private var didTrigger = false
     private var lastTriggerAt = -Double.greatestFiniteMagnitude
@@ -267,25 +306,14 @@ struct TrackpadGestureRecognizer {
         }
 
         if samples.isEmpty {
-            defer { resetSequence() }
-            return completedTap(timestamp: timestamp, preset: preset)
+            resetSequence()
+            return nil
         }
-
-        if startedAt == nil {
-            startedAt = timestamp
-            initialCentroid = centroid(of: samples)
-        }
-        maximumFingerCount = max(maximumFingerCount, samples.count)
 
         let currentCentroid = centroid(of: samples)
-        if let initialCentroid {
-            maximumCentroidTravel = max(
-                maximumCentroidTravel,
-                simdDistance(currentCentroid, initialCentroid)
-            )
-        }
-
-        guard preset == .fourFingerPinch, samples.count == 4, !didTrigger else {
+        guard let requiredTouchCount = requiredTouchCount(for: preset),
+              samples.count == requiredTouchCount,
+              !didTrigger else {
             return nil
         }
 
@@ -320,33 +348,15 @@ struct TrackpadGestureRecognizer {
         lastTriggerAt = -Double.greatestFiniteMagnitude
     }
 
-    private mutating func completedTap(
-        timestamp: Double,
-        preset: TrackpadGesturePreset
-    ) -> TrackpadGestureAction? {
-        guard !didTrigger,
-              let startedAt,
-              timestamp - startedAt >= Configuration.minimumTapDuration,
-              timestamp - startedAt <= Configuration.maximumTapDuration,
-              maximumCentroidTravel <= Configuration.maximumTapTravel,
-              timestamp - lastTriggerAt >= Configuration.triggerCooldown else { return nil }
-
-        let expectedCount: Int
+    private func requiredTouchCount(for preset: TrackpadGesturePreset) -> Int? {
         switch preset {
-        case .threeFingerTap: expectedCount = 3
-        case .fourFingerTap: expectedCount = 4
-        case .disabled, .fourFingerPinch: return nil
+        case .disabled: return nil
+        case .fourFingerPinch: return 4
+        case .fiveFingerPinch: return 5
         }
-        guard maximumFingerCount == expectedCount else { return nil }
-        lastTriggerAt = timestamp
-        return .toggle
     }
 
     private mutating func resetSequence() {
-        startedAt = nil
-        initialCentroid = nil
-        maximumFingerCount = 0
-        maximumCentroidTravel = 0
         initialPinchRadius = nil
         didTrigger = false
     }
@@ -438,8 +448,9 @@ private struct MultitouchFunctions {
 }
 
 private let orbitPadTrackpadFrameCallback: MTFrameCallbackFunction = {
-    _, touches, count, timestamp, _ in
+    device, touches, count, timestamp, _ in
     TrackpadGestureService.shared.receiveFrame(
+        device: device,
         touches: touches,
         count: count,
         timestamp: timestamp

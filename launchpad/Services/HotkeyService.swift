@@ -18,8 +18,9 @@ struct Hotkey: Codable, Equatable {
     var keyCode: UInt32       // virtual key code
     var modifiers: UInt32     // carbon-style modifier flags (0 = no modifiers)
 
-    /// Default F4 (Launchpad key on Apple keyboards).
+    /// Bare F4 remains available to the custom recorder and legacy migration.
     static let defaultF4 = Hotkey(keyCode: 0x76, modifiers: 0)
+    static let commandF4 = Hotkey(keyCode: 0x76, modifiers: 0x0100)
 
     var displayName: String {
         var parts = [String]()
@@ -81,6 +82,7 @@ final class HotkeyService {
     private var eventTap: CFMachPort?
     private var eventTapSource: CFRunLoopSource?
     private var current: Hotkey?
+    private var isSuspended = false
     private var lastToggleUptime: TimeInterval = -.infinity
 
     /// `NX_KEYTYPE_LAUNCH_PANEL` from the public IOKit hidsystem headers.
@@ -121,6 +123,13 @@ final class HotkeyService {
     func update(_ hotkey: Hotkey?) {
         current = hotkey
         rebuildEventTap()
+    }
+
+    /// Temporarily pause matching while the settings recorder owns keyboard
+    /// focus. Without this, pressing the currently configured shortcut while
+    /// recording a replacement can toggle OrbitPad before AppKit sees it.
+    func setSuspended(_ suspended: Bool) {
+        isSuspended = suspended
     }
 
     /// Stop everything (used on terminate).
@@ -274,6 +283,7 @@ final class HotkeyService {
     }
 
     private func matchesAny(_ event: CGEvent) -> Bool {
+        guard !isSuspended else { return false }
         if event.type == .keyDown {
             return matches(event)
         }
@@ -283,6 +293,7 @@ final class HotkeyService {
     }
 
     private func matchesAny(_ event: NSEvent) -> Bool {
+        guard !isSuspended else { return false }
         switch event.type {
         case .keyDown:
             return matches(event)
@@ -297,16 +308,21 @@ final class HotkeyService {
         event.type == .systemDefined && Self.matchesLaunchPanelKey(
             current: current,
             subtype: event.subtype.rawValue,
-            data: event.data1
+            data: event.data1,
+            modifiers: carbonModifiers(from: event.modifierFlags)
         )
     }
 
     static func matchesLaunchPanelKey(
         current: Hotkey?,
         subtype: Int16,
-        data: Int
+        data: Int,
+        modifiers: UInt32 = 0
     ) -> Bool {
-        guard current == .defaultF4, subtype == 8 else { return false }
+        guard let current,
+              current.keyCode == Hotkey.defaultF4.keyCode,
+              current.modifiers == modifiers,
+              subtype == 8 else { return false }
         let keyType = (data & 0xFFFF_0000) >> 16
         let keyState = (data & 0x0000_FF00) >> 8
         let isRepeat = (data & 0x1) != 0
@@ -319,7 +335,7 @@ final class HotkeyService {
 
     private func requestToggle() {
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, !self.isSuspended else { return }
             let now = ProcessInfo.processInfo.systemUptime
             guard now - self.lastToggleUptime >= self.duplicateTriggerSuppressionInterval else {
                 self.onDiagnostic?("ignored duplicate \(self.current?.displayName ?? "shortcut") event")

@@ -13,12 +13,14 @@ struct ShortcutRecorderView: NSViewRepresentable {
     let idleTitle: String
     let recordingTitle: String
     let onChange: (Hotkey?) -> Void
+    let onRecordingChanged: (Bool) -> Void
 
     func makeNSView(context: Context) -> ShortcutRecorderButton {
         let button = ShortcutRecorderButton()
         button.onChange = onChange
         button.idleTitle = idleTitle
         button.recordingTitle = recordingTitle
+        button.onRecordingChanged = onRecordingChanged
         button.updateDisplayedHotkey(hotkey)
         return button
     }
@@ -27,12 +29,18 @@ struct ShortcutRecorderView: NSViewRepresentable {
         button.onChange = onChange
         button.idleTitle = idleTitle
         button.recordingTitle = recordingTitle
+        button.onRecordingChanged = onRecordingChanged
         button.updateDisplayedHotkey(hotkey)
+    }
+
+    static func dismantleNSView(_ button: ShortcutRecorderButton, coordinator: ()) {
+        button.cancelRecording()
     }
 }
 
 final class ShortcutRecorderButton: NSButton {
     var onChange: ((Hotkey?) -> Void)?
+    var onRecordingChanged: ((Bool) -> Void)?
     var idleTitle = "Record Shortcut"
     var recordingTitle = "Press shortcut…"
 
@@ -64,16 +72,20 @@ final class ShortcutRecorderButton: NSButton {
     }
 
     @objc private func beginRecording() {
+        guard !isRecording else { return }
         isRecording = true
         title = recordingTitle
+        onRecordingChanged?(true)
         window?.makeFirstResponder(self)
     }
 
     override func resignFirstResponder() -> Bool {
+        let wasRecording = isRecording
         let result = super.resignFirstResponder()
-        if result {
+        if result, wasRecording {
             isRecording = false
             title = displayedHotkey?.displayName ?? idleTitle
+            onRecordingChanged?(false)
         }
         return result
     }
@@ -110,10 +122,18 @@ final class ShortcutRecorderButton: NSButton {
         finishRecording(Hotkey(keyCode: keyCode, modifiers: modifiers))
     }
 
+    func cancelRecording() {
+        guard isRecording else { return }
+        isRecording = false
+        title = displayedHotkey?.displayName ?? idleTitle
+        onRecordingChanged?(false)
+    }
+
     private func finishRecording(_ hotkey: Hotkey?) {
         displayedHotkey = hotkey
         isRecording = false
         title = hotkey?.displayName ?? idleTitle
+        onRecordingChanged?(false)
         window?.makeFirstResponder(nil)
         DispatchQueue.main.async { [weak self] in
             self?.onChange?(hotkey)

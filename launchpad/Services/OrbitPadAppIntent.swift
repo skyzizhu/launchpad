@@ -11,8 +11,8 @@ import Foundation
 
 @available(macOS 15.0, *)
 struct OpenOrbitPadIntent: AppIntent {
-    static var title: LocalizedStringResource = "Open OrbitPad"
-    static var description = IntentDescription("Shows the OrbitPad application launcher.")
+    static var title: LocalizedStringResource = "Open LaunchSpace"
+    static var description = IntentDescription("Shows the LaunchSpace application launcher.")
 
     @MainActor
     func perform() async throws -> some IntentResult {

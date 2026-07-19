@@ -1,14 +1,14 @@
-# OrbitPad App Store Metadata
+# LaunchSpace App Store Metadata
 
 This document contains proposed Mac App Store metadata for English and Simplified Chinese localization. Verify name availability, trademark clearance, URLs, pricing, privacy answers, and current App Store Connect limits before submission.
 
 ## Final Product Name
 
-- **Brand:** OrbitPad
-- **English App Store name:** OrbitPad: App Launcher
-- **Simplified Chinese App Store name:** OrbitPad：应用启动器
+- **Brand:** LaunchSpace
+- **English App Store name:** LaunchSpace
+- **Simplified Chinese App Store name:** LaunchSpace
 
-The public web search performed during preparation did not surface another macOS launcher with this exact name. However, “OrbitPad” is used by unrelated organizations and products, so this is a product recommendation rather than legal trademark clearance.
+Name availability and trademark clearance for “LaunchSpace” must be verified before submission.
 
 ---
 
@@ -16,7 +16,7 @@ The public web search performed during preparation did not surface another macOS
 
 ### Title / App Name
 
-**OrbitPad: App Launcher**
+**LaunchSpace**
 
 ### Subtitle
 
@@ -28,9 +28,9 @@ Launch, search, and organize every Mac app from one elegant grid. Build folders,
 
 ### Description
 
-OrbitPad is a visual app launcher and organizer made specifically for Mac.
+LaunchSpace is a visual app launcher and organizer made specifically for Mac.
 
-Open a spacious grid of your installed applications, find what you need with instant search, and launch it without digging through folders. OrbitPad uses the real icons and localized names from applications on your Mac, then keeps your personal arrangement ready for the next time you open it.
+Open a spacious grid of your installed applications, find what you need with instant search, and launch it without digging through folders. LaunchSpace uses the real icons and localized names from applications on your Mac, then keeps your personal arrangement ready for the next time you open it.
 
 ORGANIZE YOUR WAY
 
@@ -59,11 +59,11 @@ DESIGNED FOR macOS
 
 PRIVATE BY DESIGN
 
-OrbitPad works locally. It reads installed application information and icons to build your launcher and stores your arrangement on your Mac. No account is required.
+LaunchSpace works locally. It reads installed application information and icons to build your launcher and stores your arrangement on your Mac. No account is required.
 
 Requires macOS 15 or later. Some global keyboard and gesture features may require permission in System Settings.
 
-OrbitPad is an independent application and is not affiliated with Apple Inc.
+LaunchSpace is an independent application and is not affiliated with Apple Inc.
 
 ### Keywords
 
@@ -87,7 +87,7 @@ OrbitPad is an independent application and is not affiliated with Apple Inc.
 
 ### 标题 / App 名称
 
-**OrbitPad：应用启动器**
+**LaunchSpace**
 
 ### 副标题
 
@@ -99,9 +99,9 @@ OrbitPad is an independent application and is not affiliated with Apple Inc.
 
 ### 描述
 
-OrbitPad 是一款专为 Mac 设计的可视化应用启动器和整理工具。
+LaunchSpace 是一款专为 Mac 设计的可视化应用启动器和整理工具。
 
-打开宽松清晰的应用网格，通过即时搜索找到需要的应用，不必再逐层翻找文件夹。OrbitPad 会读取 Mac 上应用的真实图标和本地化名称，并在下次打开时恢复你的个人排列。
+打开宽松清晰的应用网格，通过即时搜索找到需要的应用，不必再逐层翻找文件夹。LaunchSpace 会读取 Mac 上应用的真实图标和本地化名称，并在下次打开时恢复你的个人排列。
 
 按照你的习惯整理
 
@@ -130,11 +130,11 @@ OrbitPad 是一款专为 Mac 设计的可视化应用启动器和整理工具。
 
 本地工作，重视隐私
 
-OrbitPad 在本机读取已安装应用的信息和图标，并将你的排列保存在 Mac 上，无需注册账户。
+LaunchSpace 在本机读取已安装应用的信息和图标，并将你的排列保存在 Mac 上，无需注册账户。
 
 需要 macOS 15 或更高版本。部分全局快捷键和手势功能可能需要在“系统设置”中授权。
 
-OrbitPad 是一款独立应用，与 Apple Inc. 没有关联。
+LaunchSpace 是一款独立应用，与 Apple Inc. 没有关联。
 
 ### 关键词
 
@@ -179,7 +179,7 @@ Do not submit the current development binary until these items are resolved.
 
 ## Asset Deliverables
 
-- `assets/app-store/OrbitPad-AppIcon-1024.png`
+- `assets/app-store/LaunchSpace-AppIcon-1024.png`
 - `assets/app-store/preview-en-01-home.png`
 - `assets/app-store/preview-en-02-search.png`
 - `assets/app-store/preview-en-03-folders.png`
@@ -189,4 +189,4 @@ Do not submit the current development binary until these items are resolved.
 - `assets/app-store/preview-zh-03-folders.png`
 - `assets/app-store/preview-zh-04-keyboard.png`
 
-The final screenshots should be exported at a currently accepted Mac App Store screenshot size, use real OrbitPad UI captures, and avoid showing private user information or third-party content without permission.
+The final screenshots should be exported at a currently accepted Mac App Store screenshot size, use real LaunchSpace UI captures, and avoid showing private user information or third-party content without permission.

@@ -39,6 +39,7 @@ final class BlurredBackgroundView: NSView {
     private var dockCutoutRect: CGRect = .zero
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private static var wallpaperCache: [String: CGImage] = [:]
+    private static let bundledBackgroundName = NSImage.Name("DefaultLaunchBackground")
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -462,19 +463,37 @@ final class BlurredBackgroundView: NSView {
     }
 
     private func blurredWallpaperImage(for screen: NSScreen) -> CGImage? {
-        guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
+        let dimensions = "\(Int(screen.frame.width))x\(Int(screen.frame.height))"
+        let appearance = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) ?? .aqua
+        let source: (image: NSImage, cacheKey: String)
+
+        if let url = NSWorkspace.shared.desktopImageURL(for: screen),
+           let desktopImage = NSImage(contentsOf: url) {
+            source = (desktopImage, "desktop|\(url.path)|\(dimensions)")
+        } else if let bundledImage = NSImage(named: Self.bundledBackgroundName) {
+            source = (
+                bundledImage,
+                "bundled|\(Self.bundledBackgroundName)|\(appearance.rawValue)|\(dimensions)"
+            )
+        } else {
             return nil
         }
 
-        let cacheKey = "\(url.path)|\(Int(screen.frame.width))x\(Int(screen.frame.height))"
+        let cacheKey = source.cacheKey
         if let cached = Self.wallpaperCache[cacheKey] {
             return cached
         }
 
-        guard let image = NSImage(contentsOf: url),
-              let tiff = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiff),
-              let cgImage = bitmap.cgImage else {
+        var proposedRect = NSRect(origin: .zero, size: source.image.size)
+        var resolvedImage: CGImage?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            resolvedImage = source.image.cgImage(
+                forProposedRect: &proposedRect,
+                context: nil,
+                hints: nil
+            )
+        }
+        guard let cgImage = resolvedImage else {
             return nil
         }
 

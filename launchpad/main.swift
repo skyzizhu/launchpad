@@ -14,9 +14,9 @@ private func runOrbitPad() {
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
-    // The persistent Dock tile is a launcher; the long-running process stays
-    // a UIElement so macOS does not draw a running indicator below that tile.
-    app.setActivationPolicy(.accessory)
+    // Behave like a regular macOS app. Users can choose the system-provided
+    // "Keep in Dock" command instead of the app modifying Dock preferences.
+    app.setActivationPolicy(.regular)
     app.run()
 }
 
