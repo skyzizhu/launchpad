@@ -1,6 +1,6 @@
 # LaunchSpace: A Native macOS App Launcher
 
-[简体中文](README.zh-CN.md) | **English**
+[简体中文](README.zh-CN.md) | **English** | [Privacy Policy](PRIVACY.md)
 
 LaunchSpace is a fast, native macOS app launcher and application organizer built with SwiftUI and AppKit. It brings a spacious, keyboard-friendly app grid, folders, search, drag-and-drop organization, trackpad gestures, and persistent layouts to macOS 15 and later.
 

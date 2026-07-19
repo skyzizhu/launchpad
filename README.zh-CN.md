@@ -1,6 +1,6 @@
 # LaunchSpace：原生 macOS 应用启动器
 
-**简体中文** | [English](README.md)
+**简体中文** | [English](README.md) | [隐私政策](PRIVACY.zh-CN.md)
 
 LaunchSpace 是一款使用 SwiftUI 与 AppKit 构建的原生 macOS 应用启动器和应用整理工具。它为 macOS 15 及以上系统提供宽松的应用网格、文件夹、搜索、拖拽整理、触控板手势、键盘操作和持久化布局。
 

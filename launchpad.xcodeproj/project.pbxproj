@@ -8,18 +8,10 @@
 
 /* Begin PBXBuildFile section */
 		442E7BC1BF8104E377F89A2D /* LaunchSpaceDockTilePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1A1452E1C718B46EC4C733 /* LaunchSpaceDockTilePlugin.swift */; };
-		70257537C4284AA198324C64 /* LaunchSpaceDockTile.docktileplugin in Embed Dock Tile Plug-in */ = {isa = PBXBuildFile; fileRef = 4A93AB821FA2C652E18E668C /* LaunchSpaceDockTile.docktileplugin */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		BC8D11430F0112DD291BA4A7 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AB0D520D64AABADCEBCE445B /* Cocoa.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		5DF93B7D9C5CD691A3AF591A /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6C8C98BA2FF9422B00043C61 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 5C405806255A319A9B5087E4;
-			remoteInfo = LaunchSpaceDockTilePlugin;
-		};
 		6C8C98D32FF9422D00043C61 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 6C8C98BA2FF9422B00043C61 /* Project object */;
@@ -35,20 +27,6 @@
 			remoteInfo = launchpad;
 		};
 /* End PBXContainerItemProxy section */
-
-/* Begin PBXCopyFilesBuildPhase section */
-		ADF05829220E3426F157E55A /* Embed Dock Tile Plug-in */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 13;
-			files = (
-				70257537C4284AA198324C64 /* LaunchSpaceDockTile.docktileplugin in Embed Dock Tile Plug-in */,
-			);
-			name = "Embed Dock Tile Plug-in";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		4A93AB821FA2C652E18E668C /* LaunchSpaceDockTile.docktileplugin */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LaunchSpaceDockTile.docktileplugin; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -199,12 +177,10 @@
 				6C8C98BE2FF9422B00043C61 /* Sources */,
 				6C8C98BF2FF9422B00043C61 /* Frameworks */,
 				6C8C98C02FF9422B00043C61 /* Resources */,
-				ADF05829220E3426F157E55A /* Embed Dock Tile Plug-in */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				D694E99D2B60BDAC92928027 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				6C8C98C42FF9422B00043C61 /* launchpad */,
@@ -375,12 +351,6 @@
 			target = 6C8C98C12FF9422B00043C61 /* launchpad */;
 			targetProxy = 6C8C98DD2FF9422D00043C61 /* PBXContainerItemProxy */;
 		};
-		D694E99D2B60BDAC92928027 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			name = LaunchSpaceDockTilePlugin;
-			target = 5C405806255A319A9B5087E4 /* LaunchSpaceDockTilePlugin */;
-			targetProxy = 5DF93B7D9C5CD691A3AF591A /* PBXContainerItemProxy */;
-		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -535,7 +505,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 1.0.1;
 				DEVELOPMENT_TEAM = 5X9FV29QBX;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_DEBUG_DYLIB = NO;
@@ -555,6 +525,7 @@
 				EXCLUDED_SOURCE_FILE_NAMES = Info.plist;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = launchpad/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -582,7 +553,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 1.0.1;
 				DEVELOPMENT_TEAM = 5X9FV29QBX;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_DEBUG_DYLIB = NO;
@@ -602,6 +573,7 @@
 				EXCLUDED_SOURCE_FILE_NAMES = Info.plist;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = launchpad/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
