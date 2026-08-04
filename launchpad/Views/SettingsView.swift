@@ -42,7 +42,7 @@ struct SettingsView: View {
         }
         .onAppear {
             settings.refreshLaunchAtLoginStatus()
-            settings.refreshGlobalShortcutPermissions(rebuildEventTap: true)
+            settings.refreshGlobalShortcutRegistration()
             settings.refreshTrackpadServiceIfNeeded()
         }
         .onDisappear {
@@ -183,8 +183,8 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if settings.activeHotkey != nil {
-                    shortcutPermissionRows
+                Button(settings.text(.openKeyboardSettings)) {
+                    settings.openKeyboardSettings()
                 }
 
                 Picker(settings.text(.trackpadGesture), selection: $settings.trackpadGesture) {
@@ -389,52 +389,13 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var shortcutCaptureStatus: some View {
-        if !settings.shortcutOverrideReady {
+        if !settings.shortcutRegistrationReady {
             Label(
-                settings.text(.shortcutOverrideNeedsPermission),
+                settings.text(.shortcutRegistrationUnavailable),
                 systemImage: "exclamationmark.triangle.fill"
             )
             .font(.system(size: 11))
             .foregroundStyle(.orange)
-        }
-    }
-
-    @ViewBuilder
-    private var shortcutPermissionRows: some View {
-        permissionRow(
-            title: settings.text(.accessibility),
-            state: settings.accessibilityPermission,
-            request: settings.requestAccessibilityPermission,
-            openSettings: settings.openAccessibilitySettings
-        )
-
-        Button(settings.text(.openKeyboardSettings)) {
-            settings.openKeyboardSettings()
-        }
-    }
-
-    private func permissionRow(
-        title: String,
-        state: HotkeyService.PermissionState,
-        request: @escaping () -> Void,
-        openSettings: @escaping () -> Void
-    ) -> some View {
-        LabeledContent(title) {
-            HStack(spacing: 8) {
-                if state == .required {
-                    Label(
-                        settings.text(.permissionRequired),
-                        systemImage: "exclamationmark.triangle.fill"
-                    )
-                    .foregroundStyle(.orange)
-
-                    Button(settings.text(.grantPermission), action: request)
-                    Button(action: openSettings) {
-                        Image(systemName: "gear")
-                    }
-                    .help(title)
-                }
-            }
         }
     }
 

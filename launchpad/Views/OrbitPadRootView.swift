@@ -760,7 +760,7 @@ struct OrbitPadRootView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + FolderModeAnimation.folderLaunchDelay) {
             viewModel.launch(app)
             folderTransitionActive = false
-            dismissPanel()
+            dismissPanel(restorePreviousApplicationFocus: false)
         }
     }
 
@@ -848,7 +848,7 @@ struct OrbitPadRootView: View {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + LaunchpadAnimation.launchDismissDelay) {
             guard launchingItemId == itemId else { return }
-            dismissPanel()
+            dismissPanel(restorePreviousApplicationFocus: false)
         }
     }
 
@@ -974,8 +974,12 @@ struct OrbitPadRootView: View {
         )
     }
 
-    private func dismissPanel() {
-        NotificationCenter.default.post(name: .orbitPadDismissPanel, object: nil)
+    private func dismissPanel(restorePreviousApplicationFocus: Bool = true) {
+        NotificationCenter.default.post(
+            name: .orbitPadDismissPanel,
+            object: nil,
+            userInfo: ["restorePreviousApplicationFocus": restorePreviousApplicationFocus]
+        )
     }
 
     private func handleBackgroundTap() {

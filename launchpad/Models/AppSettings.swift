@@ -194,16 +194,9 @@ final class AppSettings: ObservableObject {
         case recordingShortcut
         case shortcutConflictWarning
         case shortcutRequirement
-        case shortcutOverrideReady
-        case shortcutOverrideNeedsPermission
+        case shortcutRegistrationUnavailable
         case keyboardAndTrackpad
         case pageNavigationShortcut
-        case inputMonitoring
-        case accessibility
-        case permissionGranted
-        case permissionRequired
-        case grantPermission
-        case openAccessibilitySettings
         case openKeyboardSettings
         case trackpadGesture
         case trackpadOff
@@ -286,11 +279,7 @@ final class AppSettings: ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 HotkeyService.shared.update(self.activeHotkey)
-                if self.hotkeyPreset == .commandF4 {
-                    self.requestGlobalShortcutPermissionsIfNeeded()
-                } else {
-                    self.refreshGlobalShortcutPermissions()
-                }
+                self.refreshGlobalShortcutRegistration()
             }
         }
     }
@@ -321,8 +310,7 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    @Published private(set) var inputMonitoringPermission: HotkeyService.PermissionState = .required
-    @Published private(set) var accessibilityPermission: HotkeyService.PermissionState = .required
+    @Published private(set) var shortcutRegistrationState: HotkeyService.RegistrationState = .inactive
     @Published private(set) var trackpadServiceStatus: TrackpadGestureService.Status = .disabled
     @Published private(set) var systemAppsPinchGestureEnabled = false
     @Published private(set) var launchAtLoginState: LaunchAtLoginState = .disabled
@@ -391,8 +379,6 @@ final class AppSettings: ObservableObject {
         if !trackpadDefaultMigrationApplied {
             UserDefaults.standard.set(true, forKey: Self.trackpadGestureDefaultMigrationKey)
         }
-        inputMonitoringPermission = HotkeyService.shared.permissionState
-        accessibilityPermission = HotkeyService.shared.accessibilityPermissionState
         systemAppsPinchGestureEnabled = SystemTrackpadGesturePreferences
             .isAppsPinchGestureEnabled(for: resolvedTrackpadGesture)
 
@@ -459,38 +445,8 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    func refreshGlobalShortcutPermissions(rebuildEventTap: Bool = false) {
-        if rebuildEventTap {
-            HotkeyService.shared.refreshPermissions()
-        }
-        inputMonitoringPermission = HotkeyService.shared.permissionState
-        accessibilityPermission = HotkeyService.shared.accessibilityPermissionState
-    }
-
-    func requestGlobalShortcutPermissionsIfNeeded() {
-        if HotkeyService.shared.accessibilityPermissionState == .required {
-            _ = HotkeyService.shared.requestAccessibilityPermission()
-        }
-        refreshGlobalShortcutPermissions(rebuildEventTap: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            self?.refreshGlobalShortcutPermissions(rebuildEventTap: true)
-        }
-    }
-
-    func requestInputMonitoringPermission() {
-        _ = HotkeyService.shared.requestInputMonitoringPermission()
-        refreshGlobalShortcutPermissions()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            self?.refreshGlobalShortcutPermissions(rebuildEventTap: true)
-        }
-    }
-
-    func requestAccessibilityPermission() {
-        _ = HotkeyService.shared.requestAccessibilityPermission()
-        refreshGlobalShortcutPermissions()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            self?.refreshGlobalShortcutPermissions(rebuildEventTap: true)
-        }
+    func refreshGlobalShortcutRegistration() {
+        shortcutRegistrationState = HotkeyService.shared.registrationState
     }
 
     func updateTrackpadServiceStatus(_ status: TrackpadGestureService.Status) {
@@ -504,24 +460,6 @@ final class AppSettings: ObservableObject {
         if systemAppsPinchGestureEnabled != nextValue {
             systemAppsPinchGestureEnabled = nextValue
         }
-    }
-
-    func openInputMonitoringSettings() {
-        openSystemSettings(
-            urls: [
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
-                "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ListenEvent"
-            ]
-        )
-    }
-
-    func openAccessibilitySettings() {
-        openSystemSettings(
-            urls: [
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-                "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
-            ]
-        )
     }
 
     func openKeyboardSettings() {
@@ -546,8 +484,8 @@ final class AppSettings: ObservableObject {
         SMAppService.openSystemSettingsLoginItems()
     }
 
-    var shortcutOverrideReady: Bool {
-        HotkeyService.shared.canOverrideSystemShortcut
+    var shortcutRegistrationReady: Bool {
+        shortcutRegistrationState == .registered
     }
 
     var activeHotkey: Hotkey? {
@@ -565,6 +503,7 @@ final class AppSettings: ObservableObject {
 
     func setShortcutRecording(_ isRecording: Bool) {
         HotkeyService.shared.setSuspended(isRecording)
+        refreshGlobalShortcutRegistration()
     }
 
     func refreshTrackpadServiceIfNeeded() {
@@ -856,20 +795,16 @@ final class AppSettings: ObservableObject {
             .english: "Press shortcut…", .french: "Appuyez sur le raccourci…", .german: "Kurzbefehl drücken…", .arabic: "اضغط الاختصار…"
         ],
         .shortcutConflictWarning: [
-            .simplifiedChinese: "该组合通常已被 macOS 使用；授权后 LaunchSpace 会尝试优先接管。", .traditionalChinese: "此組合通常已被 macOS 使用；授權後 LaunchSpace 會嘗試優先接管。", .japanese: "この組み合わせは通常 macOS が使用します。許可後に LaunchSpace が優先取得を試みます。", .korean: "이 조합은 일반적으로 macOS에서 사용합니다. 권한을 부여하면 LaunchSpace가 우선 처리를 시도합니다.",
-            .english: "macOS commonly uses this combination. LaunchSpace will try to take priority after permission is granted.", .french: "Cette combinaison est généralement utilisée par macOS. LaunchSpace tentera d’être prioritaire après autorisation.", .german: "Diese Kombination wird meist von macOS verwendet. Nach der Freigabe versucht LaunchSpace, sie vorrangig zu übernehmen.", .arabic: "يستخدم macOS هذه المجموعة عادةً. سيحاول LaunchSpace إعطاءها الأولوية بعد منح الإذن."
+            .simplifiedChinese: "该组合通常已被 macOS 或其他应用使用；如果没有响应，请选择其他快捷键。", .traditionalChinese: "此組合通常已被 macOS 或其他 App 使用；若沒有回應，請選擇其他快速鍵。", .japanese: "この組み合わせは macOS または別のアプリで使用されている可能性があります。反応しない場合は別のショートカットを選択してください。", .korean: "이 조합은 macOS 또는 다른 앱에서 사용 중일 수 있습니다. 동작하지 않으면 다른 단축키를 선택하십시오.",
+            .english: "macOS or another app may already use this combination. Choose another shortcut if it does not respond.", .french: "macOS ou une autre app utilise peut-être déjà cette combinaison. Choisissez un autre raccourci s’il ne répond pas.", .german: "Diese Kombination wird möglicherweise bereits von macOS oder einer anderen App verwendet. Wähle einen anderen Kurzbefehl, falls er nicht reagiert.", .arabic: "قد يستخدم macOS أو تطبيق آخر هذه المجموعة بالفعل. اختر اختصارًا آخر إذا لم يستجب."
         ],
         .shortcutRequirement: [
             .simplifiedChinese: "普通按键需要至少一个修饰键；功能键可单独使用。按 Delete 清除，Esc 取消。", .traditionalChinese: "一般按鍵需要至少一個修飾鍵；功能鍵可單獨使用。按 Delete 清除，Esc 取消。", .japanese: "通常のキーには修飾キーが必要です。ファンクションキーは単独で使えます。Delete で消去、Esc で取消します。", .korean: "일반 키에는 보조 키가 필요합니다. 기능 키는 단독으로 사용할 수 있습니다. Delete로 지우고 Esc로 취소합니다.",
             .english: "Regular keys require a modifier; function keys may be used alone. Delete clears and Escape cancels.", .french: "Les touches ordinaires exigent un modificateur ; les touches de fonction peuvent être utilisées seules. Suppr efface et Échap annule.", .german: "Normale Tasten benötigen eine Zusatztaste; Funktionstasten können allein verwendet werden. Löschen entfernt, Escape bricht ab.", .arabic: "تتطلب المفاتيح العادية مفتاح تعديل، ويمكن استخدام مفاتيح الوظائف منفردة. يحذف Delete الاختصار ويلغي Escape التسجيل."
         ],
-        .shortcutOverrideReady: [
-            .simplifiedChinese: "Command+F4 已由 LaunchSpace 接管", .traditionalChinese: "Command+F4 已由 LaunchSpace 接管", .japanese: "Command+F4 は LaunchSpace が使用します", .korean: "Command+F4를 LaunchSpace에서 사용 중",
-            .english: "Command+F4 is controlled by LaunchSpace", .french: "Command+F4 est contrôlé par LaunchSpace", .german: "Command+F4 wird von LaunchSpace gesteuert", .arabic: "يتحكم LaunchSpace في Command+F4"
-        ],
-        .shortcutOverrideNeedsPermission: [
-            .simplifiedChinese: "授权后才能全局使用 Command+F4", .traditionalChinese: "授權後才能全域使用 Command+F4", .japanese: "Command+F4 をグローバルに使用するには許可が必要です", .korean: "Command+F4를 전역으로 사용하려면 권한이 필요합니다",
-            .english: "Permission is required to use Command+F4 globally", .french: "Une autorisation est requise pour utiliser Command+F4 globalement", .german: "Für die globale Verwendung von Command+F4 ist eine Berechtigung erforderlich", .arabic: "يلزم منح الإذن لاستخدام Command+F4 على مستوى النظام"
+        .shortcutRegistrationUnavailable: [
+            .simplifiedChinese: "无法注册该快捷键，请选择其他组合。", .traditionalChinese: "無法註冊此快速鍵，請選擇其他組合。", .japanese: "このショートカットを登録できません。別の組み合わせを選択してください。", .korean: "이 단축키를 등록할 수 없습니다. 다른 조합을 선택하십시오.",
+            .english: "This shortcut could not be registered. Choose another combination.", .french: "Ce raccourci n’a pas pu être enregistré. Choisissez une autre combinaison.", .german: "Dieser Kurzbefehl konnte nicht registriert werden. Wähle eine andere Kombination.", .arabic: "تعذر تسجيل هذا الاختصار. اختر مجموعة أخرى."
         ],
         .keyboardAndTrackpad: [
             .simplifiedChinese: "键盘与触控板", .traditionalChinese: "鍵盤與觸控式軌跡板", .japanese: "キーボードとトラックパッド", .korean: "키보드 및 트랙패드",
@@ -878,30 +813,6 @@ final class AppSettings: ObservableObject {
         .pageNavigationShortcut: [
             .simplifiedChinese: "切换页面", .traditionalChinese: "切換頁面", .japanese: "ページを切り替える", .korean: "페이지 전환",
             .english: "Switch pages", .french: "Changer de page", .german: "Seiten wechseln", .arabic: "التبديل بين الصفحات"
-        ],
-        .inputMonitoring: [
-            .simplifiedChinese: "输入监控", .traditionalChinese: "輸入監控", .japanese: "入力監視", .korean: "입력 모니터링",
-            .english: "Input Monitoring", .french: "Surveillance de l’entrée", .german: "Eingabeüberwachung", .arabic: "مراقبة الإدخال"
-        ],
-        .accessibility: [
-            .simplifiedChinese: "辅助功能", .traditionalChinese: "輔助使用", .japanese: "アクセシビリティ", .korean: "손쉬운 사용",
-            .english: "Accessibility", .french: "Accessibilité", .german: "Bedienungshilfen", .arabic: "تسهيلات الاستخدام"
-        ],
-        .permissionGranted: [
-            .simplifiedChinese: "已授权", .traditionalChinese: "已授權", .japanese: "許可済み", .korean: "허용됨",
-            .english: "Allowed", .french: "Autorisé", .german: "Erlaubt", .arabic: "مسموح"
-        ],
-        .permissionRequired: [
-            .simplifiedChinese: "未授权", .traditionalChinese: "未授權", .japanese: "未許可", .korean: "허용되지 않음",
-            .english: "Not Allowed", .french: "Non autorisé", .german: "Nicht erlaubt", .arabic: "غير مسموح"
-        ],
-        .grantPermission: [
-            .simplifiedChinese: "授权", .traditionalChinese: "授權", .japanese: "許可", .korean: "허용",
-            .english: "Allow", .french: "Autoriser", .german: "Erlauben", .arabic: "سماح"
-        ],
-        .openAccessibilitySettings: [
-            .simplifiedChinese: "打开辅助功能设置", .traditionalChinese: "打開輔助使用設定", .japanese: "アクセシビリティ設定を開く", .korean: "손쉬운 사용 설정 열기",
-            .english: "Open Accessibility Settings", .french: "Ouvrir les réglages d’accessibilité", .german: "Bedienungshilfen öffnen", .arabic: "فتح إعدادات تسهيلات الاستخدام"
         ],
         .openKeyboardSettings: [
             .simplifiedChinese: "打开键盘设置", .traditionalChinese: "打開鍵盤設定", .japanese: "キーボード設定を開く", .korean: "키보드 설정 열기",

@@ -2,15 +2,12 @@
 //  HotkeyService.swift
 //  OrbitPad
 //
-//  Global + local keyboard monitoring for the optional toggle hotkey.
-//
-//  A CGEvent tap is used when available so the selected shortcut is captured
-//  before other apps see it. If macOS refuses the tap, NSEvent monitors remain
-//  as a non-overriding fallback.
+//  Registers the optional global toggle shortcut with the public Carbon HotKey
+//  API. Registration never requests Accessibility or Input Monitoring access.
 //
 
 import AppKit
-import ApplicationServices
+import Carbon.HIToolbox
 import Foundation
 
 /// Describes a hotkey combination.
@@ -70,228 +67,150 @@ struct Hotkey: Codable, Equatable {
 final class HotkeyService {
     static let shared = HotkeyService()
 
-    enum PermissionState: Equatable {
-        case granted
-        case required
+    enum RegistrationState: Equatable {
+        case inactive
+        case registered
+        case unavailable(OSStatus)
     }
 
     var onToggle: (() -> Void)?
     var onDiagnostic: ((String) -> Void)?
 
-    private var localMonitor: Any?
-    private var globalMonitor: Any?
-    private var eventTap: CFMachPort?
-    private var eventTapSource: CFRunLoopSource?
+    private static let hotKeySignature: OSType = 0x4C535043 // "LSPC"
+    private static let hotKeyIdentifier: UInt32 = 1
+
+    private var eventHandler: EventHandlerRef?
+    private var registeredHotKey: EventHotKeyRef?
     private var current: Hotkey?
     private var isSuspended = false
     private var lastToggleUptime: TimeInterval = -.infinity
-
-    /// `NX_KEYTYPE_LAUNCH_PANEL` from the public IOKit hidsystem headers.
-    /// Apple keyboards can emit this consumer-key event instead of a normal
-    /// F4 keyDown when the top row controls system features.
-    private let auxiliaryControlButtonsSubtype: Int16 = 8
-    private let systemDefinedCGEventRawValue: UInt32 = 14
     private let duplicateTriggerSuppressionInterval: TimeInterval = 0.08
+
+    private(set) var registrationState: RegistrationState = .inactive
 
     private init() {}
 
     /// Begin listening. Call once at app launch.
     func start(initial: Hotkey? = nil) {
         current = initial
-        rebuildEventTap()
-        guard localMonitor == nil, globalMonitor == nil else { return }
-        localMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.keyDown, .systemDefined]
-        ) { [weak self] event in
-            guard let self else { return event }
-            if self.matchesAny(event) {
-                self.requestToggle()
-                return nil // swallow
-            }
-            return event
-        }
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.keyDown, .systemDefined]
-        ) { [weak self] event in
-            guard let self else { return }
-            if self.matchesAny(event) {
-                self.requestToggle()
-            }
-        }
+        installEventHandlerIfNeeded()
+        registerCurrentHotKey()
     }
 
     /// Swap the active hotkey at runtime.
     func update(_ hotkey: Hotkey?) {
         current = hotkey
-        rebuildEventTap()
+        registerCurrentHotKey()
     }
 
     /// Temporarily pause matching while the settings recorder owns keyboard
     /// focus. Without this, pressing the currently configured shortcut while
     /// recording a replacement can toggle OrbitPad before AppKit sees it.
     func setSuspended(_ suspended: Bool) {
+        guard isSuspended != suspended else { return }
         isSuspended = suspended
+        if suspended {
+            unregisterCurrentHotKey()
+        } else {
+            registerCurrentHotKey()
+        }
     }
 
     /// Stop everything (used on terminate).
     func stop() {
-        destroyEventTap()
-        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        localMonitor = nil
-        globalMonitor = nil
-    }
-
-    var permissionState: PermissionState {
-        CGPreflightListenEventAccess() ? .granted : .required
-    }
-
-    var accessibilityPermissionState: PermissionState {
-        AXIsProcessTrusted() ? .granted : .required
-    }
-
-    var canOverrideSystemShortcut: Bool {
-        accessibilityPermissionState == .granted
-            && eventTap.map { CGEvent.tapIsEnabled(tap: $0) } == true
-    }
-
-    /// Called only from an explicit settings action. Requesting access during
-    /// launch is disruptive and can make the first presentation feel stalled.
-    @discardableResult
-    func requestInputMonitoringPermission() -> Bool {
-        CGRequestListenEventAccess()
-    }
-
-    /// An active event tap is required to consume F4 before macOS handles it.
-    /// Accessibility is requested only after a deliberate settings action.
-    @discardableResult
-    func requestAccessibilityPermission() -> Bool {
-        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        return AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
-    }
-
-    func refreshPermissions() {
-        rebuildEventTap()
-    }
-
-    private func rebuildEventTap() {
-        destroyEventTap()
-        guard let current else {
-            onDiagnostic?("event tap disabled: no shortcut selected")
-            return
+        unregisterCurrentHotKey()
+        if let eventHandler {
+            RemoveEventHandler(eventHandler)
         }
-        onDiagnostic?(
-            "rebuilding event tap for \(current.displayName); accessibility=\(AXIsProcessTrusted()), inputMonitoring=\(CGPreflightListenEventAccess())"
+        eventHandler = nil
+    }
+
+    var isRegistered: Bool {
+        registrationState == .registered
+    }
+
+    private func installEventHandlerIfNeeded() {
+        guard eventHandler == nil else { return }
+        var eventType = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
         )
-
-        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
-            | CGEventMask(1 << systemDefinedCGEventRawValue)
-        let callback: CGEventTapCallBack = { proxy, type, event, userInfo in
-            guard let userInfo else { return Unmanaged.passUnretained(event) }
-            let service = Unmanaged<HotkeyService>.fromOpaque(userInfo).takeUnretainedValue()
-
-            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                if let tap = service.eventTap {
-                    CGEvent.tapEnable(tap: tap, enable: true)
-                }
-                return Unmanaged.passUnretained(event)
+        let callback: EventHandlerUPP = { _, event, userInfo in
+            guard let event, let userInfo else { return OSStatus(eventNotHandledErr) }
+            var hotKeyID = EventHotKeyID()
+            let status = GetEventParameter(
+                event,
+                EventParamName(kEventParamDirectObject),
+                EventParamType(typeEventHotKeyID),
+                nil,
+                MemoryLayout<EventHotKeyID>.size,
+                nil,
+                &hotKeyID
+            )
+            guard status == noErr,
+                  hotKeyID.signature == HotkeyService.hotKeySignature,
+                  hotKeyID.id == HotkeyService.hotKeyIdentifier else {
+                return OSStatus(eventNotHandledErr)
             }
-
-            let isRelevantType = type == .keyDown || type.rawValue == service.systemDefinedCGEventRawValue
-            let matched = isRelevantType && service.matchesAny(event)
-            if service.current == .defaultF4,
-               type.rawValue == service.systemDefinedCGEventRawValue,
-               let nsEvent = NSEvent(cgEvent: event),
-               nsEvent.subtype.rawValue == service.auxiliaryControlButtonsSubtype {
-                service.onDiagnostic?(
-                    "system-defined key: subtype=\(nsEvent.subtype.rawValue), data1=\(nsEvent.data1), matched=\(matched)"
-                )
-            }
-
-            guard matched else {
-                return Unmanaged.passUnretained(event)
-            }
-
-            service.onDiagnostic?("captured \(service.current?.displayName ?? "shortcut")")
+            let service = Unmanaged<HotkeyService>
+                .fromOpaque(userInfo)
+                .takeUnretainedValue()
             service.requestToggle()
-            return nil
+            return noErr
         }
-
         let userInfo = Unmanaged.passUnretained(self).toOpaque()
-        // Session-level taps are available to a trusted normal user process.
-        // HID-level active taps are reserved for root and silently fail here.
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: callback,
-            userInfo: userInfo
-        ) else {
-            onDiagnostic?("event tap creation failed")
+        let status = InstallEventHandler(
+            GetApplicationEventTarget(),
+            callback,
+            1,
+            &eventType,
+            userInfo,
+            &eventHandler
+        )
+        if status != noErr {
+            registrationState = .unavailable(status)
+            onDiagnostic?("hotkey event handler installation failed: \(status)")
+        }
+    }
+
+    private func registerCurrentHotKey() {
+        unregisterCurrentHotKey()
+        guard !isSuspended, let current else {
+            registrationState = .inactive
+            onDiagnostic?("global shortcut disabled")
             return
         }
+        installEventHandlerIfNeeded()
+        guard eventHandler != nil else { return }
 
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
-            onDiagnostic?("event tap run-loop source creation failed")
+        var reference: EventHotKeyRef?
+        let hotKeyID = EventHotKeyID(
+            signature: Self.hotKeySignature,
+            id: Self.hotKeyIdentifier
+        )
+        let status = RegisterEventHotKey(
+            current.keyCode,
+            current.modifiers,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &reference
+        )
+        guard status == noErr, let reference else {
+            registrationState = .unavailable(status)
+            onDiagnostic?("unable to register \(current.displayName): \(status)")
             return
         }
-
-        eventTap = tap
-        eventTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        onDiagnostic?("event tap active=\(CGEvent.tapIsEnabled(tap: tap))")
+        registeredHotKey = reference
+        registrationState = .registered
+        onDiagnostic?("registered \(current.displayName) with public HotKey API")
     }
 
-    private func destroyEventTap() {
-        if let source = eventTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        if let eventTap {
-            CFMachPortInvalidate(eventTap)
-        }
-        eventTapSource = nil
-        eventTap = nil
-    }
-
-    private func matches(_ event: CGEvent) -> Bool {
-        guard let current else { return false }
-        let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-        guard !isRepeat else { return false }
-
-        let keyCode = UInt32(event.getIntegerValueField(.keyboardEventKeycode))
-        let modifiers = carbonModifiers(from: event.flags)
-        guard !Self.shouldPassThroughCommandSpace(
-            current: current,
-            keyCode: keyCode,
-            modifiers: modifiers
-        ) else { return false }
-        guard keyCode == current.keyCode else { return false }
-
-        if current.modifiers == 0 {
-            return modifiers == 0
-        }
-        return modifiers == current.modifiers
-    }
-
-    private func matches(_ event: NSEvent) -> Bool {
-        guard let current else { return false }
-        guard !event.isARepeat else { return false }
-        let keyCode = UInt32(event.keyCode)
-        let modifiers = carbonModifiers(from: event.modifierFlags)
-        guard !Self.shouldPassThroughCommandSpace(
-            current: current,
-            keyCode: keyCode,
-            modifiers: modifiers
-        ) else { return false }
-        // Function keys don't carry useful modifier flags; match by keycode only
-        // when the configured modifiers are 0.
-        if current.modifiers == 0 {
-            return keyCode == current.keyCode && modifiers == 0
-        }
-        return keyCode == current.keyCode && modifiers == current.modifiers
+    private func unregisterCurrentHotKey() {
+        guard let registeredHotKey else { return }
+        UnregisterEventHotKey(registeredHotKey)
+        self.registeredHotKey = nil
+        registrationState = .inactive
     }
 
     /// Command-Space belongs to macOS (Spotlight or input-source switching) by
@@ -305,37 +224,6 @@ final class HotkeyService {
         keyCode == Hotkey.commandSpace.keyCode
             && modifiers == Hotkey.commandSpace.modifiers
             && current != .commandSpace
-    }
-
-    private func matchesAny(_ event: CGEvent) -> Bool {
-        guard !isSuspended else { return false }
-        if event.type == .keyDown {
-            return matches(event)
-        }
-        guard event.type.rawValue == systemDefinedCGEventRawValue,
-              let nsEvent = NSEvent(cgEvent: event) else { return false }
-        return matchesLaunchPanelKey(nsEvent)
-    }
-
-    private func matchesAny(_ event: NSEvent) -> Bool {
-        guard !isSuspended else { return false }
-        switch event.type {
-        case .keyDown:
-            return matches(event)
-        case .systemDefined:
-            return matchesLaunchPanelKey(event)
-        default:
-            return false
-        }
-    }
-
-    private func matchesLaunchPanelKey(_ event: NSEvent) -> Bool {
-        event.type == .systemDefined && Self.matchesLaunchPanelKey(
-            current: current,
-            subtype: event.subtype.rawValue,
-            data: event.data1,
-            modifiers: carbonModifiers(from: event.modifierFlags)
-        )
     }
 
     static func matchesLaunchPanelKey(
@@ -371,21 +259,4 @@ final class HotkeyService {
         }
     }
 
-    private func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
-        var result: UInt32 = 0
-        if flags.contains(.command) { result |= 0x0100 }
-        if flags.contains(.option)  { result |= 0x0800 }
-        if flags.contains(.control) { result |= 0x1000 }
-        if flags.contains(.shift)   { result |= 0x0200 }
-        return result
-    }
-
-    private func carbonModifiers(from flags: CGEventFlags) -> UInt32 {
-        var result: UInt32 = 0
-        if flags.contains(.maskCommand) { result |= 0x0100 }
-        if flags.contains(.maskAlternate) { result |= 0x0800 }
-        if flags.contains(.maskControl) { result |= 0x1000 }
-        if flags.contains(.maskShift) { result |= 0x0200 }
-        return result
-    }
 }

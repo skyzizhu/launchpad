@@ -39,12 +39,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hasPresentedPanel = false
     private var settingsCancellable: AnyCancellable?
     private var statusItemVisibilityCancellable: AnyCancellable?
+    private var workspaceActivationObserver: NSObjectProtocol?
     private var settingsRefreshScheduled = false
     private let menuBarCoverOverlap: CGFloat = 8
-    private var settingsMenuItem: NSMenuItem?
-    private var windowMenuItem: NSMenuItem?
-    private var closeWindowMenuItem: NSMenuItem?
-    private var quitMenuItem: NSMenuItem?
+    private var lastExternalApplication = NSWorkspace.shared.frontmostApplication
+    private var applicationToRestoreAfterPanel: NSRunningApplication?
     private var shouldAutomaticallyPresentOnLaunch = true
 
     private lazy var settingsActions = SettingsActions(
@@ -112,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installSettingsObservation()
         installKeyForwarding()
         installNotifications()
+        installWorkspaceActivationObserver()
         installApplicationDirectoryMonitor()
 
         HotkeyService.shared.onDiagnostic = { [weak self] message in
@@ -119,9 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         HotkeyService.shared.onToggle = { [weak self] in self?.togglePanel() }
         HotkeyService.shared.start(initial: settings.activeHotkey)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            self?.settings.refreshGlobalShortcutPermissions(rebuildEventTap: true)
-        }
+        settings.refreshGlobalShortcutRegistration()
         TrackpadGestureService.shared.onAction = { [weak self] action in
             guard let self else { return }
             switch action {
@@ -189,17 +187,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let monitor = statusMenuMonitor { NSEvent.removeMonitor(monitor) }
         settingsCancellable?.cancel()
         statusItemVisibilityCancellable?.cancel()
+        if let workspaceActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(workspaceActivationObserver)
+        }
         appDirectoryMonitor.stop()
     }
 
     func applicationDidResignActive(_ notification: Notification) {
         if panel.isVisible {
-            dismissPanel()
+            dismissPanel(restorePreviousApplicationFocus: false)
         }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        settings.refreshGlobalShortcutPermissions(rebuildEventTap: true)
+        settings.refreshGlobalShortcutRegistration()
         settings.refreshSystemTrackpadGestureConflict()
         settings.refreshTrackpadServiceIfNeeded()
         if settingsWindow?.isVisible == true {
@@ -235,50 +236,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func installMainMenu() {
-        let mainMenu = NSMenu()
-
-        let applicationMenuItem = NSMenuItem(title: "LaunchSpace", action: nil, keyEquivalent: "")
-        let applicationMenu = NSMenu()
-        let settingsItem = NSMenuItem(
-            title: settings.text(.settings),
-            action: #selector(showSettingsWindow),
-            keyEquivalent: ","
-        )
-        settingsItem.target = self
-        applicationMenu.addItem(settingsItem)
-        applicationMenu.addItem(.separator())
-
-        let quitItem = NSMenuItem(
-            title: settings.text(.quit),
-            action: #selector(NSApplication.terminate(_:)),
-            keyEquivalent: "q"
-        )
-        quitItem.target = NSApp
-        applicationMenu.addItem(quitItem)
-        applicationMenuItem.submenu = applicationMenu
-        mainMenu.addItem(applicationMenuItem)
-
-        let windowMenuItem = NSMenuItem(
-            title: settings.text(.window),
-            action: nil,
-            keyEquivalent: ""
-        )
-        let windowMenu = NSMenu(title: settings.text(.window))
-        let closeItem = NSMenuItem(
-            title: settings.text(.closeWindow),
-            action: #selector(NSWindow.performClose(_:)),
-            keyEquivalent: "w"
-        )
-        windowMenu.addItem(closeItem)
-        windowMenuItem.submenu = windowMenu
-        mainMenu.addItem(windowMenuItem)
-
-        settingsMenuItem = settingsItem
-        self.windowMenuItem = windowMenuItem
-        closeWindowMenuItem = closeItem
-        quitMenuItem = quitItem
-        NSApp.mainMenu = mainMenu
-        NSApp.windowsMenu = windowMenu
+        // LaunchSpace behaves as a full-screen launcher rather than a document
+        // app. Keep the regular activation policy for its Dock tile, but do not
+        // publish application or Window menus in the system menu bar.
+        NSApp.windowsMenu = nil
+        NSApp.servicesMenu = nil
+        NSApp.helpMenu = nil
+        NSApp.mainMenu = NSMenu(title: "")
     }
 
     // MARK: - Status item
@@ -406,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showSettingsWindow() {
         settings.refreshLaunchAtLoginStatus()
         settings.refreshSystemTrackpadGestureConflict()
-        settings.refreshGlobalShortcutPermissions(rebuildEventTap: true)
+        settings.refreshGlobalShortcutRegistration()
         if let settingsWindow {
             refreshLocalizedChrome()
             settingsWindow.makeKeyAndOrderFront(nil)
@@ -512,6 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         prepareHostView(for: screen)
         NotificationCenter.default.post(name: .orbitPadWillPresentPanel, object: nil)
 
+        captureApplicationToRestore()
         NSApp.activate(ignoringOtherApps: true)
 
         showMenuBarCover(on: screen)
@@ -551,7 +516,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hostView = host
     }
 
-    func dismissPanel() {
+    func dismissPanel(restorePreviousApplicationFocus: Bool = true) {
         guard panel.isVisible || panel.isOpenAnimating else { return }
         guard !panel.isClosing else { return }
         viewModel.closeFolder()
@@ -561,9 +526,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.animateMenuBarCover(showing: false)
             },
             completion: { [weak self] in
-                self?.hideMenuBarCover()
+                guard let self else { return }
+                self.hideMenuBarCover()
+                if restorePreviousApplicationFocus {
+                    self.restorePreviousApplicationFocus()
+                } else {
+                    self.applicationToRestoreAfterPanel = nil
+                }
             }
         )
+    }
+
+    private func captureApplicationToRestore() {
+        let ownProcessIdentifier = ProcessInfo.processInfo.processIdentifier
+        if let frontmost = NSWorkspace.shared.frontmostApplication,
+           frontmost.processIdentifier != ownProcessIdentifier {
+            lastExternalApplication = frontmost
+        }
+        applicationToRestoreAfterPanel = lastExternalApplication
+    }
+
+    private func restorePreviousApplicationFocus() {
+        defer { applicationToRestoreAfterPanel = nil }
+        guard settingsWindow?.isVisible != true,
+              let application = applicationToRestoreAfterPanel,
+              !application.isTerminated else { return }
+        application.activate(options: [])
     }
 
     private func showMenuBarCover(on screen: NSScreen) {
@@ -686,8 +674,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleKeyEvent(_ event: NSEvent) -> Bool {
+        let commandOnly = event.modifierFlags.contains(.command)
+            && event.modifierFlags.intersection([.option, .control, .shift]).isEmpty
+
+        if commandOnly, event.keyCode == 12 {
+            NSApp.terminate(nil)
+            return true
+        }
+
+        if commandOnly, event.keyCode == 43 {
+            showSettingsWindow()
+            return true
+        }
+
         if event.keyCode == 13,
-           event.modifierFlags.contains(.command),
+           commandOnly,
            settingsWindow?.isKeyWindow == true {
             settingsWindow?.performClose(nil)
             return true
@@ -867,9 +868,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: .orbitPadDismissPanel,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] notification in
+            let restoreFocus = notification.userInfo?["restorePreviousApplicationFocus"] as? Bool
+                ?? true
             Task { @MainActor [weak self] in
-                self?.dismissPanel()
+                self?.dismissPanel(restorePreviousApplicationFocus: restoreFocus)
             }
         }
 
@@ -892,6 +895,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let duration = notification.userInfo?["duration"] as? TimeInterval ?? 0.16
             Task { @MainActor [weak self] in
                 self?.setMenuBarOverlayAlpha(alpha, duration: duration)
+            }
+        }
+    }
+
+    private func installWorkspaceActivationObserver() {
+        workspaceActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
+                    as? NSRunningApplication,
+                  application.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+                return
+            }
+            Task { @MainActor [weak self] in
+                self?.lastExternalApplication = application
             }
         }
     }
@@ -937,11 +957,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refreshLocalizedChrome() {
         settingsWindow?.title = settings.text(.settingsTitle)
-        settingsMenuItem?.title = settings.text(.settings)
-        windowMenuItem?.title = settings.text(.window)
-        closeWindowMenuItem?.title = settings.text(.closeWindow)
-        quitMenuItem?.title = settings.text(.quit)
-        NSApp.windowsMenu?.title = settings.text(.window)
         let appearance = settings.theme.appearance
         NSApp.appearance = appearance
         settingsWindow?.appearance = appearance
