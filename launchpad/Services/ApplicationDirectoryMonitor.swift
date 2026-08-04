@@ -60,16 +60,36 @@ final class ApplicationDirectoryMonitor {
     }
 
     private static func watchURLs() -> [URL] {
-        var urls = [
-            URL(fileURLWithPath: "/Applications", isDirectory: true),
-            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
-            URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true),
-        ]
-        urls.append(
-            FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Applications", isDirectory: true)
-        )
-        return urls
+        let fm = FileManager.default
+        var candidates = AppCatalogService.applicationSearchRootURLs()
+
+        // Directory dispatch sources are not recursive. Also watch each
+        // top-level non-package folder so installers that update a nested app
+        // trigger the same debounced catalog refresh.
+        for root in candidates {
+            guard let contents = try? fm.contentsOfDirectory(
+                at: root,
+                includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey],
+                options: []
+            ) else { continue }
+            for entry in contents where !entry.lastPathComponent.hasPrefix(".") {
+                guard entry.pathExtension.caseInsensitiveCompare("app") != .orderedSame,
+                      let values = try? entry.resourceValues(
+                        forKeys: [.isDirectoryKey, .isPackageKey]
+                      ),
+                      values.isDirectory == true,
+                      values.isPackage != true else {
+                    continue
+                }
+                candidates.append(entry)
+            }
+        }
+
+        var seen = Set<String>()
+        return candidates.filter {
+            let path = $0.standardizedFileURL.path
+            return seen.insert(path).inserted
+        }
     }
 
     deinit {

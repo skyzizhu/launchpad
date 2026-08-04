@@ -255,7 +255,7 @@ final class launchpadTests: XCTestCase {
         XCTAssertEqual(Set(titles).count, titles.count)
         XCTAssertEqual(AppSettings.Language.allCases.count, 9)
         XCTAssertEqual(AppSettings.defaultLanguage, .system)
-        XCTAssertTrue(AppSettings.defaultLaunchAtLogin)
+        XCTAssertFalse(AppSettings.defaultLaunchAtLogin)
         XCTAssertEqual(AppSettings.Language.persistedValue("system"), .system)
         XCTAssertEqual(AppSettings.Language.korean.localeIdentifier, "ko")
         XCTAssertEqual(AppSettings.Language.persistedValue("chinese"), .simplifiedChinese)
@@ -290,19 +290,109 @@ final class launchpadTests: XCTestCase {
     }
 
     @MainActor
-    func testLaunchAtLoginDefaultMigration() {
+    func testLaunchAtLoginDefaultPreservesStoredPreference() {
         XCTAssertTrue(
             AppSettings.resolvedLaunchAtLoginPreference(
-                storedValue: false,
-                migrationApplied: false
+                storedValue: true
             )
         )
         XCTAssertFalse(
             AppSettings.resolvedLaunchAtLoginPreference(
-                storedValue: false,
-                migrationApplied: true
+                storedValue: nil
             )
         )
+        XCTAssertFalse(
+            AppSettings.resolvedLaunchAtLoginPreference(
+                storedValue: false
+            )
+        )
+    }
+
+    func testCommandSpacePassesThroughUnlessExplicitlyConfigured() {
+        XCTAssertTrue(
+            HotkeyService.shouldPassThroughCommandSpace(
+                current: .commandF4,
+                keyCode: Hotkey.commandSpace.keyCode,
+                modifiers: Hotkey.commandSpace.modifiers
+            )
+        )
+        XCTAssertTrue(
+            HotkeyService.shouldPassThroughCommandSpace(
+                current: nil,
+                keyCode: Hotkey.commandSpace.keyCode,
+                modifiers: Hotkey.commandSpace.modifiers
+            )
+        )
+        XCTAssertFalse(
+            HotkeyService.shouldPassThroughCommandSpace(
+                current: .commandSpace,
+                keyCode: Hotkey.commandSpace.keyCode,
+                modifiers: Hotkey.commandSpace.modifiers
+            )
+        )
+    }
+
+    func testCatalogDiscoversSystemAliasesAndCoreServicesApplications() async throws {
+        let safariURL = URL(fileURLWithPath: "/Applications/Safari.app")
+        guard FileManager.default.fileExists(atPath: safariURL.path) else {
+            throw XCTSkip("Safari is not installed at /Applications/Safari.app")
+        }
+
+        let snapshot = await AppCatalogService().scan()
+        let safari = try XCTUnwrap(snapshot.apps["com.apple.Safari"])
+        XCTAssertEqual(safari.bundleURL.standardizedFileURL.path, safariURL.standardizedFileURL.path)
+        XCTAssertTrue(safari.isSystemApp)
+
+        let keychainURL = URL(
+            fileURLWithPath: "/System/Library/CoreServices/Applications/Keychain Access.app"
+        )
+        if FileManager.default.fileExists(atPath: keychainURL.path) {
+            let keychain = try XCTUnwrap(snapshot.apps["com.apple.keychainaccess"])
+            XCTAssertEqual(
+                keychain.bundleURL.standardizedFileURL.path,
+                keychainURL.standardizedFileURL.path
+            )
+            XCTAssertTrue(keychain.isSystemApp)
+        }
+    }
+
+    func testCatalogRecursivelyFindsProductsAndFiltersDeepAgents() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let directAgent = root.appendingPathComponent("Menu Utility.app", isDirectory: true)
+        let nestedProduct = root
+            .appendingPathComponent("Creative Suite", isDirectory: true)
+            .appendingPathComponent("Product", isDirectory: true)
+            .appendingPathComponent("Editor.app", isDirectory: true)
+        let deepHelper = root
+            .appendingPathComponent("Creative Suite", isDirectory: true)
+            .appendingPathComponent("Support", isDirectory: true)
+            .appendingPathComponent("Helpers", isDirectory: true)
+            .appendingPathComponent("Sync Agent.app", isDirectory: true)
+
+        try makeTestApplication(
+            at: directAgent,
+            bundleIdentifier: "com.launchspace.tests.menu-utility",
+            isAgent: true
+        )
+        try makeTestApplication(
+            at: nestedProduct,
+            bundleIdentifier: "com.launchspace.tests.editor"
+        )
+        try makeTestApplication(
+            at: deepHelper,
+            bundleIdentifier: "com.launchspace.tests.sync-agent",
+            isAgent: true
+        )
+
+        let snapshot = await AppCatalogService(searchRoots: [root]).scan()
+        XCTAssertNotNil(snapshot.apps["com.launchspace.tests.menu-utility"])
+        XCTAssertNotNil(snapshot.apps["com.launchspace.tests.editor"])
+        XCTAssertNil(snapshot.apps["com.launchspace.tests.sync-agent"])
+        XCTAssertEqual(snapshot.ordered.count, 2)
     }
 
     func testLaunchPanelMediaKeyMatching() {
@@ -664,6 +754,35 @@ final class launchpadTests: XCTestCase {
             bundleURL: URL(fileURLWithPath: "/Applications/\(id).app"),
             isSystemApp: false
         )
+    }
+
+    private func makeTestApplication(
+        at url: URL,
+        bundleIdentifier: String,
+        isAgent: Bool = false
+    ) throws {
+        let fm = FileManager.default
+        let contents = url.appendingPathComponent("Contents", isDirectory: true)
+        let executableDirectory = contents.appendingPathComponent("MacOS", isDirectory: true)
+        try fm.createDirectory(at: executableDirectory, withIntermediateDirectories: true)
+
+        var info: [String: Any] = [
+            "CFBundleIdentifier": bundleIdentifier,
+            "CFBundleDisplayName": url.deletingPathExtension().lastPathComponent,
+            "CFBundlePackageType": "APPL",
+            "CFBundleExecutable": "TestBinary",
+        ]
+        if isAgent { info["LSUIElement"] = true }
+        let plist = try PropertyListSerialization.data(
+            fromPropertyList: info,
+            format: .xml,
+            options: 0
+        )
+        try plist.write(to: contents.appendingPathComponent("Info.plist"))
+
+        let executable = executableDirectory.appendingPathComponent("TestBinary")
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: executable)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
     }
 
     private func makeTouches(count: Int, scale: Float) -> [TrackpadTouchSample] {

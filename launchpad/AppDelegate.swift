@@ -100,6 +100,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Self.isUnitTestHost {
+            shouldAutomaticallyPresentOnLaunch = false
+            return
+        }
         log("🟢 applicationDidFinishLaunching")
         NSApp.appearance = settings.theme.appearance
         UserDefaults.standard.removeObject(forKey: "OrbitPad.demoDockEnabled")
@@ -204,6 +208,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+
+    private static var isUnitTestHost: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        guard let testBundlePath = environment["XCTestBundlePath"] else { return false }
+        return testBundlePath.contains("launchpadTests.xctest")
+    }
 
     // Treat the Dock tile as the same toggle entry point as the global shortcut.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -958,6 +968,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
+                self?.appDirectoryMonitor.start()
+                await self?.viewModel.refreshCatalog(force: true)
+            }
+        }
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didUnmountNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.appDirectoryMonitor.start()
                 await self?.viewModel.refreshCatalog(force: true)
             }
         }

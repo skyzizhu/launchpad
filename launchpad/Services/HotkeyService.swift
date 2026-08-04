@@ -21,6 +21,7 @@ struct Hotkey: Codable, Equatable {
     /// Bare F4 remains available to the custom recorder and legacy migration.
     static let defaultF4 = Hotkey(keyCode: 0x76, modifiers: 0)
     static let commandF4 = Hotkey(keyCode: 0x76, modifiers: 0x0100)
+    static let commandSpace = Hotkey(keyCode: 0x31, modifiers: 0x0100)
 
     var displayName: String {
         var parts = [String]()
@@ -261,25 +262,49 @@ final class HotkeyService {
         guard !isRepeat else { return false }
 
         let keyCode = UInt32(event.getIntegerValueField(.keyboardEventKeycode))
+        let modifiers = carbonModifiers(from: event.flags)
+        guard !Self.shouldPassThroughCommandSpace(
+            current: current,
+            keyCode: keyCode,
+            modifiers: modifiers
+        ) else { return false }
         guard keyCode == current.keyCode else { return false }
 
         if current.modifiers == 0 {
-            return carbonModifiers(from: event.flags) == 0
+            return modifiers == 0
         }
-        return carbonModifiers(from: event.flags) == current.modifiers
+        return modifiers == current.modifiers
     }
 
     private func matches(_ event: NSEvent) -> Bool {
         guard let current else { return false }
         guard !event.isARepeat else { return false }
+        let keyCode = UInt32(event.keyCode)
+        let modifiers = carbonModifiers(from: event.modifierFlags)
+        guard !Self.shouldPassThroughCommandSpace(
+            current: current,
+            keyCode: keyCode,
+            modifiers: modifiers
+        ) else { return false }
         // Function keys don't carry useful modifier flags; match by keycode only
         // when the configured modifiers are 0.
         if current.modifiers == 0 {
-            return event.keyCode == UInt16(current.keyCode)
-                && carbonModifiers(from: event.modifierFlags) == 0
+            return keyCode == current.keyCode && modifiers == 0
         }
-        return event.keyCode == UInt16(current.keyCode)
-            && carbonModifiers(from: event.modifierFlags) == current.modifiers
+        return keyCode == current.keyCode && modifiers == current.modifiers
+    }
+
+    /// Command-Space belongs to macOS (Spotlight or input-source switching) by
+    /// default. It may be consumed only when the user explicitly records that
+    /// exact combination as LaunchSpace's active shortcut.
+    static func shouldPassThroughCommandSpace(
+        current: Hotkey?,
+        keyCode: UInt32,
+        modifiers: UInt32
+    ) -> Bool {
+        keyCode == Hotkey.commandSpace.keyCode
+            && modifiers == Hotkey.commandSpace.modifiers
+            && current != .commandSpace
     }
 
     private func matchesAny(_ event: CGEvent) -> Bool {

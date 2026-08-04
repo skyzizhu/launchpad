@@ -339,7 +339,7 @@ final class AppSettings: ObservableObject {
     private static let trackpadGestureDefaultMigrationKey =
         "OrbitPad.settings.trackpadGestureDefault.v2"
     static let defaultLanguage: Language = .system
-    static let defaultLaunchAtLogin = true
+    static let defaultLaunchAtLogin = false
     static let defaultShowMenuBarIcon = true
     static let defaultHotkeyPreset: HotkeyPreset = .commandF4
     static let defaultTrackpadGesture: TrackpadGesturePreset = .fourFingerPinch
@@ -409,14 +409,11 @@ final class AppSettings: ObservableObject {
 
         let appliedLoginDefault = UserDefaults.standard.bool(forKey: Self.launchAtLoginDefaultMigrationKey)
         let storedLaunchAtLogin = UserDefaults.standard.object(forKey: Self.launchAtLoginKey) as? Bool
-        launchAtLogin = Self.resolvedLaunchAtLoginPreference(
-            storedValue: storedLaunchAtLogin,
-            migrationApplied: appliedLoginDefault
-        )
+        launchAtLogin = Self.resolvedLaunchAtLoginPreference(storedValue: storedLaunchAtLogin)
         if !appliedLoginDefault {
-            // One-time migration: older development builds persisted `false`
-            // before launch-at-login became the product default.
-            UserDefaults.standard.set(Self.defaultLaunchAtLogin, forKey: Self.launchAtLoginKey)
+            if storedLaunchAtLogin == nil {
+                UserDefaults.standard.set(Self.defaultLaunchAtLogin, forKey: Self.launchAtLoginKey)
+            }
             UserDefaults.standard.set(true, forKey: Self.launchAtLoginDefaultMigrationKey)
         }
         applyLaunchAtLogin()
@@ -575,11 +572,8 @@ final class AppSettings: ObservableObject {
         updateTrackpadServiceStatus(TrackpadGestureService.shared.currentStatus())
     }
 
-    static func resolvedLaunchAtLoginPreference(
-        storedValue: Bool?,
-        migrationApplied: Bool
-    ) -> Bool {
-        migrationApplied ? (storedValue ?? defaultLaunchAtLogin) : defaultLaunchAtLogin
+    static func resolvedLaunchAtLoginPreference(storedValue: Bool?) -> Bool {
+        storedValue ?? defaultLaunchAtLogin
     }
 
     static func resolvedTrackpadGesturePreference(
