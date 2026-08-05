@@ -2,11 +2,13 @@
 
 [简体中文](README.zh-CN.md) | **English** | [Privacy Policy](PRIVACY.md)
 
-LaunchSpace is a fast, native macOS app launcher and application organizer built with SwiftUI and AppKit. It brings a spacious, keyboard-friendly app grid, folders, search, drag-and-drop organization, trackpad gestures, and persistent layouts to macOS 15 and later.
+LaunchSpace is an independently engineered, 1:1 recreation of the classic native macOS Launchpad experience. Built with SwiftUI and AppKit, it reproduces the familiar full-screen spatial layout, horizontal paging, folder interactions, search, keyboard navigation, and drag-and-drop organization while retaining an original name, icon, settings experience, and implementation.
+
+The 1:1 goal concerns the interaction rhythm and spatial experience users know from the classic macOS launcher: a wallpaper-backed blurred canvas, stable icon positions, page-by-page navigation, folder expansion, and direct app launching. LaunchSpace does not copy Apple private resources or read the private Launchpad database.
 
 > LaunchSpace is an independent project. It is not affiliated with, endorsed by, or distributed by Apple Inc. Apple, macOS, and App Store are trademarks of Apple Inc.
 
-![macOS 15+](https://img.shields.io/badge/macOS-15%2B-111111?logo=apple)
+![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?logo=apple)
 ![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)
 ![SwiftUI + AppKit](https://img.shields.io/badge/UI-SwiftUI%20%2B%20AppKit-0A84FF)
 
@@ -18,8 +20,9 @@ LaunchSpace is designed for people who want a visual macOS application launcher 
 
 ### Highlights
 
+- **1:1 classic Launchpad experience** across layout, paging, folders, search, drag interactions, and presentation rhythm.
 - **Native macOS experience** using SwiftUI, AppKit, Core Animation, and `NSWorkspace`.
-- **Fast app discovery** across system and user Applications folders.
+- **Comprehensive app discovery** across system, user, CoreServices, mounted-volume, and standard application locations.
 - **Seven-column, five-row pages** with screen-aware icon and spacing adjustments.
 - **Search and keyboard navigation** with Tab, arrow keys, Return, and Command-based paging.
 - **Trackpad and Magic Mouse paging** with gesture-following horizontal movement.
@@ -29,13 +32,23 @@ LaunchSpace is designed for people who want a visual macOS application launcher 
 - **Accessibility support** including VoiceOver labels and Reduce Motion behavior.
 - **Localized interface** for English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German, and Arabic.
 
+## Version 1.0.2
+
+- Raises the LaunchSpace app deployment target to **macOS 26.0**.
+- Expands application discovery so launchable apps in standard system, user, CoreServices, and mounted-volume locations are less likely to be omitted.
+- Replaces Accessibility-based shortcut interception with the public Carbon `RegisterEventHotKey` API.
+- No longer requests Accessibility or Input Monitoring permission for global keyboard shortcuts.
+- Leaves Launch at Login disabled on a clean installation; it is enabled only after an explicit user choice.
+- Restores focus to the previously active application after the LaunchSpace panel finishes closing.
+- Keeps system-reserved shortcuts available unless the user explicitly selects a combination that macOS successfully registers for LaunchSpace.
+
 ## Requirements
 
-- macOS 15 Sequoia or later
-- Xcode 16 or later
+- macOS 26 or later
+- Xcode 26 or later
 - Swift 5.9 or later
 
-The deployment target is macOS 15. Compatibility is also tested against newer macOS releases, including macOS 26.
+The LaunchSpace application target currently has a minimum deployment target of macOS 26.0. Some test and helper targets retain a lower deployment setting, but they do not lower the operating-system requirement of the shipping app.
 
 ## Build and Run
 
@@ -80,7 +93,7 @@ LaunchSpace scans these locations asynchronously:
 | `Option` | Enter edit mode |
 | Horizontal trackpad or Magic Mouse gesture | Follow and settle between pages |
 
-Global shortcuts and gestures can be configured in **Settings → Shortcuts & Gestures**. Some global input features require Accessibility permission.
+Global shortcuts and gestures can be configured in **Settings → Shortcuts & Gestures**. Keyboard shortcuts use the public Carbon hot-key registration API and do not require Accessibility or Input Monitoring permission. macOS or another app may already own a selected shortcut; in that case, choose another combination.
 
 ## App Organization
 
@@ -142,7 +155,7 @@ Before a release, verify application scanning, launching, paging, search, drag r
 
 ## Distribution Note
 
-The development build currently contains optional integrations that are unsuitable for Mac App Store review, including private Dock and trackpad hooks, and it reads application bundles outside an App Sandbox container. A Mac App Store build must remove private API usage and be reviewed against the current sandbox and entitlement requirements. A separately distributed, notarized build may retain capabilities that comply with Apple’s Developer ID rules.
+The main app target is configured with App Sandbox. Global keyboard shortcuts use public APIs and no longer request Accessibility permission. The source tree still contains an optional trackpad integration based on the undocumented `MultitouchSupport` framework; it must be disabled or removed from a Mac App Store submission unless Apple explicitly permits it. Always validate the current archive, entitlements, privacy behavior, metadata, and review requirements before distribution.
 
 ## Roadmap
 

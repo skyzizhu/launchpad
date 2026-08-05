@@ -2,11 +2,13 @@
 
 **简体中文** | [English](README.md) | [隐私政策](PRIVACY.zh-CN.md)
 
-LaunchSpace 是一款使用 SwiftUI 与 AppKit 构建的原生 macOS 应用启动器和应用整理工具。它为 macOS 15 及以上系统提供宽松的应用网格、文件夹、搜索、拖拽整理、触控板手势、键盘操作和持久化布局。
+LaunchSpace 是一款独立开发、以 1:1 复刻经典 macOS 原生启动台体验为目标的应用启动器。它使用 SwiftUI 与 AppKit 构建，在保持原创名称、图标、设置体验和代码实现的同时，完整还原用户熟悉的全屏空间布局、横向分页、文件夹交互、搜索、键盘导航和拖拽整理。
+
+这里的 1:1 复刻，指经典 macOS 启动台的交互节奏与空间体验：以桌面壁纸为背景的毛玻璃画布、稳定的图标位置、逐页切换、文件夹展开和直接启动应用。LaunchSpace 不复制 Apple 私有资源，也不读取系统启动台的私有数据库。
 
 > LaunchSpace 是独立项目，与 Apple Inc. 没有关联，也未获得其认可或发行。Apple、macOS 和 App Store 是 Apple Inc. 的商标。
 
-![macOS 15+](https://img.shields.io/badge/macOS-15%2B-111111?logo=apple)
+![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?logo=apple)
 ![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)
 ![SwiftUI + AppKit](https://img.shields.io/badge/UI-SwiftUI%20%2B%20AppKit-0A84FF)
 
@@ -18,8 +20,9 @@ LaunchSpace 面向希望通过视觉网格快速寻找应用，同时又重视�
 
 ### 主要特性
 
+- **1:1 经典启动台体验**：覆盖布局、分页、文件夹、搜索、拖拽操作与整体呈现节奏。
 - **原生 macOS 体验**：使用 SwiftUI、AppKit、Core Animation 与 `NSWorkspace`。
-- **快速发现应用**：扫描系统和用户的 Applications 目录。
+- **完整发现应用**：扫描系统、用户、CoreServices、已挂载磁盘和标准 Applications 目录。
 - **固定七列五行**：根据屏幕尺寸自适应图标、项目与间距。
 - **搜索与键盘导航**：支持 Tab、方向键、Return 和 Command 翻页。
 - **触控板与妙控鼠标翻页**：页面跟随横向手势移动并在松手后吸附。
@@ -29,13 +32,23 @@ LaunchSpace 面向希望通过视觉网格快速寻找应用，同时又重视�
 - **无障碍支持**：提供 VoiceOver 描述并尊重“减弱动态效果”。
 - **多语言界面**：支持英语、简体中文、繁体中文、日语、韩语、法语、德语和阿拉伯语。
 
+## 1.0.2 更新
+
+- 将 LaunchSpace 主应用的最低部署版本提升至 **macOS 26.0**。
+- 扩展应用扫描范围，覆盖标准系统目录、用户目录、CoreServices 和已挂载磁盘中的 Applications 目录，减少可启动应用遗漏。
+- 将全局快捷键从辅助功能事件拦截改为公开的 Carbon `RegisterEventHotKey` API。
+- 全局键盘快捷键不再申请“辅助功能”或“输入监控”权限。
+- 全新安装时默认关闭“开机启动”，仅在用户明确打开设置后启用。
+- LaunchSpace 面板完成隐藏后，将焦点恢复给此前正在使用的应用。
+- 除非用户主动选择且 macOS 成功完成注册，否则不会占用系统保留快捷键。
+
 ## 系统要求
 
-- macOS 15 Sequoia 或更高版本
-- Xcode 16 或更高版本
+- macOS 26 或更高版本
+- Xcode 26 或更高版本
 - Swift 5.9 或更高版本
 
-项目最低部署版本为 macOS 15，并持续验证包括 macOS 26 在内的新系统兼容性。
+LaunchSpace 主应用 Target 当前的最低部署版本为 macOS 26.0。部分测试或辅助 Target 仍保留较低的部署设置，但不会降低正式应用的系统要求。
 
 ## 构建与运行
 
@@ -80,7 +93,7 @@ LaunchSpace 会异步扫描：
 | `Option` | 进入编辑模式 |
 | 触控板或妙控鼠标横向手势 | 跟手移动并吸附到目标页面 |
 
-可在 **设置 → 快捷键与手势** 中配置全局快捷键和手势。部分全局输入能力需要“辅助功能”权限。
+可在 **设置 → 快捷键与手势** 中配置全局快捷键和手势。键盘快捷键使用公开的 Carbon 全局热键注册 API，不需要“辅助功能”或“输入监控”权限。如果组合键已被 macOS 或其他应用占用，请选择其他组合。
 
 ## 应用整理
 
@@ -142,7 +155,7 @@ xcodebuild \
 
 ## 分发说明
 
-当前开发版本包含不适用于 Mac App Store 审核的可选集成，例如非公开 Dock、触控板接口，并且需要读取 App Sandbox 容器之外的应用目录。Mac App Store 版本必须删除私有 API，并依据当期沙盒和 Entitlement 规则重新审查。通过 Developer ID 独立分发并完成公证的版本，可以在符合 Apple 分发规则的前提下保留更多能力。
+主应用 Target 已启用 App Sandbox。全局键盘快捷键使用公开 API，且不再请求辅助功能权限。源码中仍包含基于未公开 `MultitouchSupport` Framework 的可选触控板集成；除非获得 Apple 明确许可，否则在提交 Mac App Store 前必须关闭或移除。每次分发前仍应重新检查归档、Entitlement、隐私行为、商店元数据与当期审核要求。
 
 ## 后续方向
 
