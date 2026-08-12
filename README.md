@@ -2,9 +2,9 @@
 
 [简体中文](README.zh-CN.md) | **English** | [Privacy Policy](PRIVACY.md)
 
-LaunchSpace is an independently engineered, 1:1 recreation of the classic native macOS Launchpad experience. Built with SwiftUI and AppKit, it reproduces the familiar full-screen spatial layout, horizontal paging, folder interactions, search, keyboard navigation, and drag-and-drop organization while retaining an original name, icon, settings experience, and implementation.
+LaunchSpace is an independently developed application launcher and organizer for macOS 26 and later. Built with SwiftUI and AppKit, it provides a full-screen spatial layout, horizontal paging, folders, search, keyboard navigation, and drag-and-drop organization under an original product identity and implementation.
 
-The 1:1 goal concerns the interaction rhythm and spatial experience users know from the classic macOS launcher: a wallpaper-backed blurred canvas, stable icon positions, page-by-page navigation, folder expansion, and direct app launching. LaunchSpace does not copy Apple private resources or read the private Launchpad database.
+LaunchSpace is designed around a clear visual workflow: a wallpaper-backed blurred canvas, stable icon positions, page-by-page navigation, expandable folders, and direct app launching. It does not copy Apple private resources or read or modify private system launcher databases.
 
 > LaunchSpace is an independent project. It is not affiliated with, endorsed by, or distributed by Apple Inc. Apple, macOS, and App Store are trademarks of Apple Inc.
 
@@ -20,7 +20,7 @@ LaunchSpace is designed for people who want a visual macOS application launcher 
 
 ### Highlights
 
-- **1:1 classic Launchpad experience** across layout, paging, folders, search, drag interactions, and presentation rhythm.
+- **Purpose-built spatial launcher** with paging, folders, search, drag interactions, and responsive presentation.
 - **Native macOS experience** using SwiftUI, AppKit, Core Animation, and `NSWorkspace`.
 - **Comprehensive app discovery** across system, user, CoreServices, mounted-volume, and standard application locations.
 - **Seven-column, five-row pages** with screen-aware icon and spacing adjustments.
