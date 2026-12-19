@@ -15,6 +15,7 @@ final class OrbitPadPanel: NSPanel {
         // Set this at creation so AppKit installs nonactivating keyboard focus.
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
+        isRestorable = false
         becomesKeyOnlyIfNeeded = false
         isOpaque = false
         backgroundColor = .clear

@@ -3,6 +3,22 @@ import XCTest
 
 @MainActor
 final class LauncherStateTests: XCTestCase {
+    func testPrivacyPolicyFollowsInterfaceLanguage() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = AppSettings(defaults: defaults)
+        let chinese = "https://github.com/skyzizhu/launchpad/blob/main/PRIVACY.zh-CN.md"
+        let english = "https://github.com/skyzizhu/launchpad/blob/main/PRIVACY.md"
+
+        for language in AppSettings.Language.allCases {
+            settings.language = language
+            let selected = language == .system ? settings.systemLanguage : language
+            let isChinese = selected == .simplifiedChinese || selected == .traditionalChinese
+            XCTAssertEqual(settings.privacyPolicyURL?.absoluteString, isChinese ? chinese : english, language.rawValue)
+        }
+    }
+
     func testInterruptedFolderAnimationCannotCompleteAfterReopeningSameFolder() throws {
         let state = FolderPresentation()
         let id = UUID()

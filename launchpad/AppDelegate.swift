@@ -399,6 +399,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
+        // Settings opens on request. Titled windows otherwise opt into AppKit restoration.
+        window.isRestorable = false
         window.title = settings.text(.settings)
         window.appearance = settings.theme.appearance
         window.isReleasedWhenClosed = false

@@ -507,9 +507,15 @@ extension AppSettings {
             .simplifiedChinese: "版本", .traditionalChinese: "版本", .japanese: "バージョン", .korean: "버전",
             .english: "Version", .french: "Version", .german: "Version", .spanish: "Versión", .arabic: "الإصدار"
         ],
-        .dataLocation: [
-            .simplifiedChinese: "布局数据", .traditionalChinese: "佈局資料", .japanese: "レイアウトデータ", .korean: "레이아웃 데이터",
-            .english: "Layout Data", .french: "Données de disposition", .german: "Layoutdaten", .spanish: "Datos de distribución", .arabic: "بيانات التخطيط"
+        .dataAndPrivacy: [
+            .simplifiedChinese: "数据与隐私", .traditionalChinese: "資料與隱私", .japanese: "データとプライバシー", .korean: "데이터 및 개인정보 보호",
+            .english: "Data & Privacy", .french: "Données et confidentialité", .german: "Daten und Datenschutz",
+            .spanish: "Datos y privacidad", .arabic: "البيانات والخصوصية"
+        ],
+        .privacyPolicy: [
+            .simplifiedChinese: "隐私政策", .traditionalChinese: "隱私權政策", .japanese: "プライバシーポリシー", .korean: "개인정보 처리방침",
+            .english: "Privacy Policy", .french: "Politique de confidentialité", .german: "Datenschutzerklärung",
+            .spanish: "Política de privacidad", .arabic: "سياسة الخصوصية"
         ],
         .openOrbitPad: [
             .simplifiedChinese: "打开 LaunchSpace", .traditionalChinese: "打開 LaunchSpace", .japanese: "LaunchSpace を開く", .korean: "LaunchSpace 열기",

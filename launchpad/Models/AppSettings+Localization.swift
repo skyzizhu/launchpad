@@ -164,7 +164,8 @@ extension AppSettings {
         case resetLayoutMessage
         case operationComplete
         case applicationVersion
-        case dataLocation
+        case dataAndPrivacy
+        case privacyPolicy
         case openOrbitPad
         case quit
         case latestApps, newlyInstalled, frequentApps, newBadge
@@ -204,6 +205,17 @@ extension AppSettings {
 
     var effectiveLanguage: Language {
         language == .system ? systemLanguage : language
+    }
+
+    var privacyPolicyURL: URL? {
+        let file: String
+        switch effectiveLanguage {
+        case .simplifiedChinese, .traditionalChinese:
+            file = "PRIVACY.zh-CN.md"
+        default:
+            file = "PRIVACY.md"
+        }
+        return URL(string: "https://github.com/skyzizhu/launchpad/blob/main/\(file)")
     }
 
     func title(for theme: Theme) -> String {

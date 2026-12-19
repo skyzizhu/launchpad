@@ -8,6 +8,7 @@ struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     let actions: SettingsActions
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var selectedPane = Pane.general
@@ -364,7 +365,7 @@ struct SettingsView: View {
                 .clipShape(.rect(cornerRadius: 20))
         }
 
-        section(.dataLocation) {
+        section(.dataAndPrivacy) {
             HStack(spacing: 12) {
                 SettingsSymbol(name: "internaldrive.fill", tint: .gray)
                 Text(settings.text(.localStorage))
@@ -372,6 +373,17 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
             }
             .padding(16)
+
+            if let url = settings.privacyPolicyURL {
+                SettingsDivider()
+                SettingsActionRow(text: settings.text(.privacyPolicy), symbol: "hand.raised.fill",
+                                  tint: .blue, accessory: "arrow.up.right.square") {
+                    openURL(url)
+                }
+                .accessibilityRemoveTraits(.isButton)
+                .accessibilityAddTraits(.isLink)
+                .accessibilityIdentifier("settings.privacyPolicy")
+            }
         }
     }
 
