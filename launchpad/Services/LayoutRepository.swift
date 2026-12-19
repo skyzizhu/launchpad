@@ -3,70 +3,84 @@
 //  OrbitPad
 //
 //  Persists the user's page/folder arrangement as JSON in Application Support.
-//  Writes are debounced so drag operations don't hammer the disk.
+//  Only committed layouts enter the serial writer, never drag previews.
 //
 
 import Foundation
+import OSLog
 
-actor LayoutRepository {
+final class LayoutRepository: Sendable {
     static let shared = LayoutRepository()
 
-    private let fileURL: URL
-    private var pendingSave: Task<Void, Never>?
+    private struct UnsupportedVersion: LocalizedError {
+        let version: Int
+        var errorDescription: String? { AppSettings.currentFormat(.layoutTooNew, version) }
+    }
 
-    init() {
+    private let fileURL: URL
+    private let queue = DispatchQueue(label: "LaunchSpace.layout", qos: .utility)
+    private let log = Logger(subsystem: "LaunchSpace", category: "Layout")
+
+    init(directory: URL? = nil) {
         let fm = FileManager.default
         let supportDirectory = (try? fm.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,
             appropriateFor: nil,
             create: true
-        )) ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        let dir = supportDirectory.appendingPathComponent("LaunchSpace", isDirectory: true)
+        )) ?? fm.temporaryDirectory
+        let dir = directory ?? supportDirectory.appending(path: "LaunchSpace", directoryHint: .isDirectory)
         let legacyFileURL = supportDirectory
-            .appendingPathComponent("OrbitPad", isDirectory: true)
-            .appendingPathComponent("layout.json", isDirectory: false)
+            .appending(path: "OrbitPad", directoryHint: .isDirectory)
+            .appending(path: "layout.json", directoryHint: .notDirectory)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let fileURL = dir.appendingPathComponent("layout.json", isDirectory: false)
-        if !fm.fileExists(atPath: fileURL.path), fm.fileExists(atPath: legacyFileURL.path) {
+        let fileURL = dir.appending(path: "layout.json", directoryHint: .notDirectory)
+        if directory == nil, !fm.fileExists(atPath: fileURL.path), fm.fileExists(atPath: legacyFileURL.path) {
             try? fm.copyItem(at: legacyFileURL, to: fileURL)
         }
         self.fileURL = fileURL
     }
 
-    /// Synchronous read of the on-disk layout, or an empty layout if none.
-    func load() -> LayoutState {
-        guard let data = try? Data(contentsOf: fileURL),
-              let state = try? JSONDecoder().decode(LayoutState.self, from: data) else {
-            return .empty
-        }
-        return state
-    }
-
-    /// Debounced save: coalesce rapid writes within 400ms.
-    func save(_ state: LayoutState) {
-        pendingSave?.cancel()
-        let snapshot = state
-        pendingSave = Task { [fileURL] in
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            guard !Task.isCancelled else { return }
-            if let data = try? JSONEncoder().encode(snapshot) {
-                try? data.write(to: fileURL, options: .atomic)
+    func load() async throws -> LayoutState {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { [fileURL] in
+                do {
+                    let state = try JSONDecoder().decode(LayoutState.self, from: Data(contentsOf: fileURL))
+                    guard state.version <= LayoutState.currentVersion else {
+                        throw UnsupportedVersion(version: state.version)
+                    }
+                    continuation.resume(returning: state)
+                } catch CocoaError.fileReadNoSuchFile {
+                    continuation.resume(returning: .empty)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
             }
         }
     }
 
-    /// Persist immediately for explicit user operations such as import/reset.
-    func saveImmediately(_ state: LayoutState) throws {
-        pendingSave?.cancel()
-        pendingSave = nil
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(state)
-        try data.write(to: fileURL, options: .atomic)
+    /// Enqueue snapshots in caller order, without an unstructured task or a
+    /// delay that could lose the final drag when the user quits immediately.
+    func save(_ state: LayoutState) {
+        queue.async { [self] in
+            do { try write(state) }
+            catch { log.error("Failed to save launcher layout: \(error.localizedDescription)") }
+        }
     }
 
-    func location() -> URL {
-        fileURL
+    func saveImmediately(_ state: LayoutState) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { [self] in
+                continuation.resume(with: Result { try write(state) })
+            }
+        }
+    }
+
+    private func write(_ state: LayoutState) throws {
+        try JSONEncoder().encode(state).write(to: fileURL, options: .atomic)
+    }
+
+    func flush() {
+        queue.sync {}
     }
 }

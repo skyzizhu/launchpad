@@ -35,18 +35,20 @@ final class LaunchSpaceDockTilePlugin: NSObject, NSDockTilePlugIn {
     }
 
     private static var localizedSettingsTitle: String {
-        let language = Locale.preferredLanguages.first?.lowercased() ?? "en"
-        if language.hasPrefix("zh-hans") || language.hasPrefix("zh-cn") {
-            return "设置"
+        for identifier in Locale.preferredLanguages {
+            let language = Locale.Language(identifier: identifier)
+            switch language.languageCode?.identifier {
+            case "zh": return language.script?.identifier == "Hant" ? "設定" : "设置"
+            case "ja": return "設定"
+            case "ko": return "설정"
+            case "en": return "Settings"
+            case "fr": return "Réglages"
+            case "de": return "Einstellungen"
+            case "es": return "Ajustes"
+            case "ar": return "الإعدادات"
+            default: continue
+            }
         }
-        if language.hasPrefix("zh-hant") || language.hasPrefix("zh-tw") || language.hasPrefix("zh-hk") {
-            return "設定"
-        }
-        if language.hasPrefix("ja") { return "設定" }
-        if language.hasPrefix("ko") { return "설정" }
-        if language.hasPrefix("fr") { return "Réglages" }
-        if language.hasPrefix("de") { return "Einstellungen" }
-        if language.hasPrefix("ar") { return "الإعدادات" }
         return "Settings"
     }
 }

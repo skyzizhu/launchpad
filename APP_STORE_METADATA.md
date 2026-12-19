@@ -52,16 +52,16 @@ FAST WITH A MOUSE, TRACKPAD, OR KEYBOARD
 DESIGNED FOR macOS
 
 • Native SwiftUI and AppKit interface
-• Smooth full-screen presentation and folder transitions
+• Adaptive Liquid Glass panel with smooth folder transitions
 • Multi-display support
 • VoiceOver labels and Reduce Motion behavior
-• Interface localization for English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German, and Arabic
+• Interface localization for English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German, Spanish, and Arabic
 
 PRIVATE BY DESIGN
 
 LaunchSpace works locally. It reads installed application information and icons to build your launcher and stores your arrangement on your Mac. No account is required.
 
-Requires macOS 15 or later. Some global keyboard and gesture features may require permission in System Settings.
+Requires macOS 26 or later.
 
 LaunchSpace is an independent application and is not affiliated with Apple Inc.
 
@@ -123,16 +123,16 @@ LaunchSpace 是一款专为 Mac 设计的可视化应用启动器和整理工具
 为 macOS 原生打造
 
 • 使用 SwiftUI 与 AppKit 构建的原生界面
-• 顺滑的全屏展示与文件夹转场
+• 自适应液态玻璃面板与流畅的文件夹转场
 • 支持多显示器
 • 支持 VoiceOver 与“减弱动态效果”
-• 界面支持英语、简体中文、繁体中文、日语、韩语、法语、德语和阿拉伯语
+• 界面支持英语、简体中文、繁体中文、日语、韩语、法语、德语、西班牙语和阿拉伯语
 
 本地工作，重视隐私
 
 LaunchSpace 在本机读取已安装应用的信息和图标，并将你的排列保存在 Mac 上，无需注册账户。
 
-需要 macOS 15 或更高版本。部分全局快捷键和手势功能可能需要在“系统设置”中授权。
+需要 macOS 26 或更高版本。
 
 LaunchSpace 是一款独立应用，与 Apple Inc. 没有关联。
 
@@ -160,10 +160,11 @@ Replace these placeholders before submission:
 
 - Support URL: `TODO`
 - Marketing URL: `TODO`
-- Privacy Policy URL: `TODO`
+- Privacy Policy URL (English): https://github.com/skyzizhu/launchpad/blob/main/PRIVACY.md
+- Privacy Policy URL (Simplified Chinese): https://github.com/skyzizhu/launchpad/blob/main/PRIVACY.zh-CN.md
 - Copyright: `TODO`
 - App Review contact: `TODO`
-- Demo instructions for Accessibility permission: `TODO`
+- Shortcut review note: LaunchSpace uses the macOS hotkey registration API and does not request Accessibility access for global shortcuts.
 
 ## Mac App Store Readiness Blockers
 
@@ -173,7 +174,7 @@ The current development target is not ready for Mac App Store review without a s
 2. Reassess App Sandbox requirements and application-directory access using current Apple entitlements and review guidance.
 3. Verify that global event taps and Accessibility behavior are acceptable for the submitted feature set.
 4. Produce an App Store build configuration that excludes non-compliant integrations while preserving public-API fallbacks.
-5. Add final privacy policy, support page, App Privacy answers, age rating, export compliance, and review notes.
+5. Link the policy inside the app, verify it against the shipping build, and complete the support page, App Privacy answers, age rating, export compliance, and review notes.
 
 Do not submit the current development binary until these items are resolved.
 

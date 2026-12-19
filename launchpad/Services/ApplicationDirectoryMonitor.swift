@@ -1,98 +1,83 @@
-//
-//  ApplicationDirectoryMonitor.swift
-//  OrbitPad
-//
-//  Watches common macOS application directories so OrbitPad can rescan soon
-//  after apps are installed, removed, or moved.
-//
-
+import CoreServices
 import Foundation
 
+/// A root vnode catches immediate installs even if the sandbox denies an event
+/// stream. FSEvents also sees nested suites and late writes inside .app bundles.
+@MainActor
 final class ApplicationDirectoryMonitor {
-    private struct Watch {
-        let descriptor: CInt
-        let source: DispatchSourceFileSystemObject
-    }
-
-    private let queue = DispatchQueue(label: "com.iashes.orbitpad.app-directory-monitor")
-    private var watches: [Watch] = []
-    private var pendingWorkItem: DispatchWorkItem?
+    private var watches: [DispatchSourceFileSystemObject] = []
+    private var stream: FSEventStreamRef?
+    private var pending: Task<Void, Never>?
     var onChange: (() -> Void)?
 
-    func start() {
-        stop()
-        for url in Self.watchURLs() where FileManager.default.fileExists(atPath: url.path) {
-            let descriptor = open(url.path, O_EVTONLY)
-            guard descriptor >= 0 else { continue }
+    private final class Callback {
+        weak var owner: ApplicationDirectoryMonitor?
+        init(_ owner: ApplicationDirectoryMonitor) { self.owner = owner }
+    }
 
-            let source = DispatchSource.makeFileSystemObjectSource(
-                fileDescriptor: descriptor,
-                eventMask: [.write, .delete, .rename, .extend, .attrib],
-                queue: queue
+    func start(roots: [URL] = AppCatalogService.applicationSearchRootURLs()) {
+        stop()
+        guard !roots.isEmpty else { return }
+        for url in roots {
+            let fd = open(url.path, O_EVTONLY)
+            guard fd >= 0 else { continue }
+            let watch = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: fd, eventMask: [.write, .delete, .rename, .extend], queue: .main
             )
-            source.setEventHandler { [weak self] in
-                self?.scheduleChange()
-            }
-            source.setCancelHandler {
-                close(descriptor)
-            }
-            watches.append(Watch(descriptor: descriptor, source: source))
-            source.resume()
+            watch.setEventHandler { [weak self] in self?.scheduleChange() }
+            watch.setCancelHandler { close(fd) }
+            watches.append(watch)
+            watch.resume()
+        }
+
+        let callback = Callback(self)
+        var context = FSEventStreamContext(
+            version: 0, info: Unmanaged.passUnretained(callback).toOpaque(),
+            retain: { pointer in
+                _ = Unmanaged<Callback>.fromOpaque(pointer!).retain()
+                return pointer
+            },
+            release: { pointer in Unmanaged<Callback>.fromOpaque(pointer!).release() },
+            copyDescription: nil
+        )
+        let created = withExtendedLifetime(callback) {
+            FSEventStreamCreate(nil, { _, info, _, _, _, _ in
+                guard let info else { return }
+                let callback = Unmanaged<Callback>.fromOpaque(info).takeUnretainedValue()
+                MainActor.assumeIsolated { callback.owner?.scheduleChange() }
+            }, &context, roots.map(\.path) as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+            0.2, FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer))
+        }
+        guard let created else { return }
+        FSEventStreamSetDispatchQueue(created, .main)
+        if FSEventStreamStart(created) {
+            stream = created
+        } else {
+            FSEventStreamInvalidate(created)
+            FSEventStreamRelease(created)
         }
     }
 
     func stop() {
-        pendingWorkItem?.cancel()
-        pendingWorkItem = nil
-        watches.forEach { $0.source.cancel() }
+        pending?.cancel()
+        pending = nil
+        watches.forEach { $0.cancel() }
         watches.removeAll()
+        if let stream {
+            FSEventStreamStop(stream)
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+            self.stream = nil
+        }
     }
 
     private func scheduleChange() {
-        pendingWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            DispatchQueue.main.async {
-                self?.onChange?()
-            }
-        }
-        pendingWorkItem = work
-        queue.asyncAfter(deadline: .now() + 0.7, execute: work)
-    }
-
-    private static func watchURLs() -> [URL] {
-        let fm = FileManager.default
-        var candidates = AppCatalogService.applicationSearchRootURLs()
-
-        // Directory dispatch sources are not recursive. Also watch each
-        // top-level non-package folder so installers that update a nested app
-        // trigger the same debounced catalog refresh.
-        for root in candidates {
-            guard let contents = try? fm.contentsOfDirectory(
-                at: root,
-                includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey],
-                options: []
-            ) else { continue }
-            for entry in contents where !entry.lastPathComponent.hasPrefix(".") {
-                guard entry.pathExtension.caseInsensitiveCompare("app") != .orderedSame,
-                      let values = try? entry.resourceValues(
-                        forKeys: [.isDirectoryKey, .isPackageKey]
-                      ),
-                      values.isDirectory == true,
-                      values.isPackage != true else {
-                    continue
-                }
-                candidates.append(entry)
-            }
-        }
-
-        var seen = Set<String>()
-        return candidates.filter {
-            let path = $0.standardizedFileURL.path
-            return seen.insert(path).inserted
+        pending?.cancel()
+        pending = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            self?.onChange?()
         }
     }
 
-    deinit {
-        stop()
-    }
+    isolated deinit { stop() }
 }

@@ -1,111 +1,75 @@
-//
-//  SearchBarView.swift
-//  OrbitPad
-//
-//  The centered pill-shaped search field. The editable field is SwiftUI-native
-//  so search text stays directly bound to OrbitPadViewModel.searchQuery.
-//
-
 import SwiftUI
 
-struct SearchBarView: View {
-    @Binding var text: String
-    @Binding var isFocused: Bool
-    let onTextChanged: (String) -> Void
+struct SearchEmptyState: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        HStack(spacing: 10) {
+        VStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white.opacity(isFocused || !text.isEmpty ? 0.92 : 0.68))
+                .font(.system(size: 32, weight: .medium))
+                .accessibilityHidden(true)
+                .padding(.bottom, 4)
+            Text(settings.text(.noSearchResults))
+                .font(.title3.weight(.semibold))
+            Text(settings.text(.searchSuggestion))
+                .font(.body)
+        }
+        .multilineTextAlignment(.center)
+        .modifier(LauncherGlassCaption())
+        .padding(.horizontal, 32)
+        .accessibilityElement(children: .combine)
+    }
+}
 
-            SearchTextField(
-                text: $text,
-                isFocused: $isFocused,
-                placeholder: settings.text(.search),
-                onTextChanged: onTextChanged
-            )
-            .frame(height: 22)
+struct SearchBarView: View {
+    @Binding var text: String
+    @FocusState.Binding var isFocused: Bool
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.presentedFolderID) private var presentedFolderID
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.lightLauncherHeader) private var lightHeader
+    private var hintColor: Color {
+        lightHeader ? .white : .primary.opacity(contrast == .increased ? 1 : 0.78)
+    }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(hintColor)
+                .accessibilityHidden(true)
+
+            TextField(settings.text(.search), text: $text, prompt: Text(settings.text(.search)).foregroundColor(hintColor))
+                .textFieldStyle(.plain)
+                .focused($isFocused)
+                // The home grid stays mounted during a folder transition.
+                // Hit testing alone doesn't remove this field from AppKit's key loop.
+                .disabled(presentedFolderID != nil)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("launcher.search")
+                .accessibilityHint(settings.text(.searchHint))
 
             if !text.isEmpty {
                 Button {
                     text = ""
-                    onTextChanged("")
+                    isFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.48))
+                        .foregroundStyle(hintColor)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(settings.text(.clearSearch))
             }
         }
-        .padding(.horizontal, 16)
-        .frame(width: 390, height: 38)
-        .background(
-            ZStack {
-                Capsule().fill(.white.opacity(text.isEmpty ? 0.10 : 0.16))
-                Capsule()
-                    .strokeBorder(.white.opacity(isFocused || !text.isEmpty ? 0.58 : 0.34), lineWidth: 1)
-                Capsule()
-                    .strokeBorder(.black.opacity(0.16), lineWidth: 0.7)
-                    .blur(radius: 0.6)
-            }
-        )
-        .shadow(color: .black.opacity(0.28), radius: 10, y: 5)
-        .accessibilityLabel(settings.text(.search))
-        .accessibilityHint(settings.text(.searchHint))
-    }
-}
-
-private struct SearchTextField: View {
-    @Binding var text: String
-    @Binding var isFocused: Bool
-    let placeholder: String
-    let onTextChanged: (String) -> Void
-    @FocusState private var fieldFocused: Bool
-
-    private var searchBinding: Binding<String> {
-        Binding(
-            get: { text },
-            set: { newValue in
-                if text != newValue {
-                    text = newValue
-                }
-                onTextChanged(newValue)
-            }
-        )
-    }
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            if text.isEmpty && !fieldFocused {
-                Text(placeholder)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Color(red: 0.70, green: 0.70, blue: 0.70))
-                    .allowsHitTesting(false)
-            }
-
-            TextField("", text: searchBinding)
-                .textFieldStyle(.plain)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.white)
-                .tint(.white)
-                .focused($fieldFocused)
-                .disableAutocorrection(true)
-                .accessibilityLabel(placeholder)
-        }
-        .onChange(of: fieldFocused) { _, focused in
-            if isFocused != focused {
-                isFocused = focused
-            }
-        }
-        .onChange(of: isFocused) { _, focused in
-            guard fieldFocused != focused else { return }
-            fieldFocused = focused
-        }
-        .onAppear {
-            fieldFocused = isFocused
-        }
+        .font(.system(size: 16))
+        .padding(.leading, 15)
+        .padding(.trailing, 8)
+        .frame(maxWidth: 390)
+        .frame(height: LauncherLayout.searchHeight)
+        .background { LauncherFieldBackground(focused: isFocused) }
+        .contentShape(Capsule())
+        .onTapGesture { isFocused = true }
     }
 }

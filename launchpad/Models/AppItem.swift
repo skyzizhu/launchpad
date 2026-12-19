@@ -17,12 +17,14 @@ struct AppItem: Codable, Identifiable, Hashable {
     var aliases: [String]
     /// Absolute URL of the .app bundle. May go stale if the app moves.
     var bundleURL: URL
-    /// true when the app lives under /System (we never allow trash from there).
+    /// Includes public entry points for apps installed in the system Cryptex.
     var isSystemApp: Bool
-    /// Hidden apps are kept in the catalog but never shown in the grid.
+    /// An app on unavailable storage retains its slot until its directory returns.
     var isHidden: Bool
-    /// Timestamp of the last scan that confirmed the app still exists.
+    /// Last confirmed metadata change, independent of the grid order.
     var lastSeenAt: Date
+    /// Finder date added, falling back to creation date on other filesystems.
+    var installedAt: Date?
 
     init(bundleIdentifier: String,
          displayName: String,
@@ -43,6 +45,13 @@ struct AppItem: Codable, Identifiable, Hashable {
         self.isSystemApp = isSystemApp
         self.isHidden = isHidden
         self.lastSeenAt = lastSeenAt
+    }
+
+    static let safariID = "com.apple.Safari"
+
+    static func isSystemBundle(_ url: URL, identifier: String?, resolved: URL) -> Bool {
+        url.path.hasPrefix("/System/") || resolved.path.hasPrefix("/System/")
+            || (identifier == safariID && url.path == "/Applications/Safari.app")
     }
 
     /// Whether the bundle still exists on disk at the recorded URL.

@@ -21,11 +21,9 @@ struct Page: Codable, Identifiable, Hashable {
     subscript(index: Int) -> GridItem? {
         get { items.indices.contains(index) ? items[index] : nil }
         set {
-            guard let newValue, items.indices.contains(index) else {
-                if newValue == nil { items.remove(at: index) }
-                return
-            }
-            items[index] = newValue
+            guard items.indices.contains(index) else { return }
+            if let newValue { items[index] = newValue }
+            else { items.remove(at: index) }
         }
     }
 }

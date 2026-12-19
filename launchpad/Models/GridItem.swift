@@ -25,6 +25,14 @@ enum GridItem: Codable, Identifiable, Hashable {
         }
     }
 
+    /// Invisible slots still participate in page and row geometry.
+    var isVacant: Bool {
+        switch self {
+        case .app(let app): app.isHidden
+        case .folder(let folder): folder.children.allSatisfy(\.isHidden)
+        }
+    }
+
     var isFolder: Bool {
         if case .folder = self { return true }
         return false

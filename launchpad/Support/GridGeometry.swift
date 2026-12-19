@@ -1,98 +1,124 @@
-//
-//  GridGeometry.swift
-//  OrbitPad
-//
-//  Computes the page capacity and item sizing for a given screen, so the grid
-//  tiles the whole available area while keeping the classic "big icon, big
-//  spacing" feel.
-//
-
 import AppKit
-import Foundation
 
-/// Pure value describing how one page of the grid is laid out.
+/// AppKit supplies the usable rectangle in global coordinates, already excluding
+/// the menu bar, camera housing and the Dock on its actual edge.
+enum LauncherLayout {
+    static func frame(on screen: NSScreen) -> CGRect {
+        frame(screen: screen.frame, visible: screen.visibleFrame)
+    }
+
+    static func frame(screen: CGRect, visible: CGRect) -> CGRect {
+        let usable = visible.intersection(screen)
+        guard !usable.isEmpty else { return .zero }
+
+        // Interpolate from equal margins on square displays to 1/8 and 1/10
+        // on displays at least 3:2. Keep the orientation of the physical display.
+        let aspect = screen.width / screen.height
+        let weight = min(1, (max(aspect, 1 / aspect) - 1) / 0.5)
+        let longMargin: CGFloat = 1 / 8
+        let shortMargin: CGFloat = 1 / 10
+        let midpoint = (longMargin + shortMargin) / 2
+        let bias = (aspect >= 1 ? weight : -weight) * (longMargin - midpoint)
+        // Icon preferences only change the grid inside this fixed panel.
+        let dx = (usable.width * (midpoint + bias)).rounded()
+        let dy = (usable.height * (midpoint - bias)).rounded()
+        return usable.insetBy(dx: dx, dy: dy)
+    }
+
+    static let panelCornerRadius: CGFloat = 32
+    static let searchHeight: CGFloat = 38
+    static let searchGridSpacing: CGFloat = 8
+    static let pageControlHeight: CGFloat = 30
+
+    static func verticalPadding(for height: CGFloat) -> CGFloat {
+        min(32, height * 0.035)
+    }
+
+    static func gridTop(for height: CGFloat) -> CGFloat {
+        verticalPadding(for: height) + searchHeight + searchGridSpacing
+    }
+
+    static func gridSize(in panel: CGSize) -> CGSize {
+        // Keep space for the footer even during search or with only one page.
+        let chrome = searchHeight + pageControlHeight + 2 * verticalPadding(for: panel.height)
+        return CGSize(width: panel.width, height: max(0, panel.height - chrome))
+    }
+}
+
+enum LauncherIconSize: String, CaseIterable, Identifiable {
+    case small, medium, large
+
+    var id: String { rawValue }
+
+    static func preference(_ stored: String?) -> Self {
+        stored.flatMap(Self.init(rawValue:)) ?? .medium
+    }
+
+    var scale: CGFloat {
+        switch self {
+        case .small: return 0.82
+        case .medium: return 1
+        case .large: return 1.16
+        }
+    }
+}
+
+/// Preserve 35 slots and their order when a display rotates. Vertical padding,
+/// label height and icon spacing must match AppIconView and the empty drop slots.
 struct GridGeometry: Equatable {
     let columns: Int
     let rows: Int
     let iconSize: CGFloat
     let cellWidth: CGFloat
-    let labelWidth: CGFloat
     let interitemSpacing: CGFloat
     let lineSpacing: CGFloat
     let horizontalInset: CGFloat
     let topInset: CGFloat
-    let bottomInset: CGFloat
+    let verticalPadding: CGFloat
+    let labelSpacing: CGFloat
 
-    /// Maximum slots per page.
     var capacity: Int { columns * rows }
-
-    /// Height of a full page's grid area. Short pages use this fixed height so
-    /// their first row starts at the same vertical position as full pages.
+    // Return the space saved below each icon to its row so the icon sizes,
+    // row origins and total grid height stay fixed.
+    private static let labelLift: CGFloat = 2
+    var bottomInset: CGFloat { topInset + Self.labelLift }
+    var labelWidth: CGFloat { max(1, cellWidth - 4) }
+    var labelHeight: CGFloat { 18 }
+    var itemHeight: CGFloat { iconSize + labelSpacing + labelHeight + 2 * verticalPadding }
     var fullPageGridHeight: CGFloat {
-        let itemHeight = iconSize + 6 + 18 + 12
-        return topInset
-            + bottomInset
-            + CGFloat(rows) * itemHeight
-            + CGFloat(max(0, rows - 1)) * lineSpacing
+        topInset + bottomInset + CGFloat(rows) * itemHeight + CGFloat(rows - 1) * lineSpacing
     }
 
-    /// Compute a geometry that fills `availableSize` (the page content area)
-    /// with classic Launchpad proportions.
-    static func resolve(for availableSize: CGSize) -> GridGeometry {
-        let columns = 7
-        let rows = 5
+    static func resolve(forPanel size: CGSize, iconSize preference: LauncherIconSize = .medium) -> Self {
+        let grid = LauncherLayout.gridSize(in: size)
+        let portrait = size.height > size.width
+        let columns = portrait ? 5 : 7
+        let rows = portrait ? 7 : 5
+        let width = max(1, grid.width)
+        let height = max(1, grid.height)
+        let columnPitch = min(240, width / (CGFloat(columns) + 0.5))
+        let rowPitch = min(196, height / CGFloat(rows))
+        let cellWidth = columnPitch * 0.88
+        let gap = columnPitch - cellWidth
+        // Grow into the whitespace within each slot, keeping row centers and
+        // page capacity stable so hit testing and saved positions stay aligned.
+        let basePadding = min(6, rowPitch * 0.035)
+        let baseSpacing = min(6, rowPitch * 0.04)
+        let baseLabelArea = 18 + 2 * basePadding + baseSpacing
+        let medium = min(112, cellWidth * 0.84, rowPitch * 0.91 - baseLabelArea).rounded(.down)
+        let padding = preference == .large ? basePadding * 0.4 : basePadding
+        let reservedSpacing = preference == .large ? baseSpacing * 0.75 : baseSpacing
+        let labelArea = 18 + 2 * padding + reservedSpacing
+        let limit = min(128, cellWidth * 0.96, rowPitch * 0.97 - labelArea)
+        let icon = max(1, min(medium * preference.scale, limit).rounded(.down))
+        let rowGap = max(0, rowPitch - icon - labelArea)
 
-        let sideInsetTarget = min(max(availableSize.width * 0.105, 56), 180)
-        let usableWidth = max(320, availableSize.width - sideInsetTarget * 2)
-        let targetColumnSpacing = min(max(availableSize.width * 0.028, 34), 72)
-        let maximumCellWidth = max(
-            64,
-            (usableWidth - CGFloat(columns - 1) * targetColumnSpacing) / CGFloat(columns)
+        return Self(
+            columns: columns, rows: rows, iconSize: icon, cellWidth: cellWidth,
+            interitemSpacing: gap, lineSpacing: rowGap + labelLift,
+            horizontalInset: (width - CGFloat(columns) * columnPitch + gap) / 2,
+            topInset: max(0, (height - CGFloat(rows) * rowPitch + rowGap) / 2),
+            verticalPadding: padding, labelSpacing: reservedSpacing - labelLift
         )
-
-        let topInset: CGFloat = availableSize.height >= 820 ? 18 : 12
-        let bottomInset: CGFloat = availableSize.height >= 820 ? 24 : 16
-        let targetLineSpacing = min(max(availableSize.height * 0.04, 26), 40)
-        let maximumIconHeight = (
-            availableSize.height
-                - topInset
-                - bottomInset
-                - CGFloat(rows - 1) * targetLineSpacing
-        ) / CGFloat(rows) - 38
-
-        let preferredIconSize = availableSize.width >= 2_450 || availableSize.height >= 1_350 ? 100 : 92
-        let iconSize = min(max(54, min(maximumCellWidth - 42, maximumIconHeight)), CGFloat(preferredIconSize))
-        let cellWidth = min(maximumCellWidth, iconSize + 62)
-        let labelWidth = min(cellWidth - 8, iconSize + 46)
-
-        let spacingSlots = max(columns - 1, 1)
-        let interitemSpacing = max(
-            28,
-            min(76, (usableWidth - CGFloat(columns) * cellWidth) / CGFloat(spacingSlots))
-        )
-        let finalUsedWidth = CGFloat(columns) * cellWidth + CGFloat(columns - 1) * interitemSpacing
-        let horizontalInset = max(36, (availableSize.width - finalUsedWidth) / 2)
-
-        return GridGeometry(
-            columns: columns,
-            rows: rows,
-            iconSize: iconSize,
-            cellWidth: cellWidth,
-            labelWidth: labelWidth,
-            interitemSpacing: interitemSpacing,
-            lineSpacing: targetLineSpacing,
-            horizontalInset: horizontalInset,
-            topInset: topInset,
-            bottomInset: bottomInset
-        )
-    }
-
-    /// Resolve geometry for a specific NSScreen, accounting for search bar and
-    /// page dots chrome.
-    static func resolve(forScreen screen: NSScreen) -> GridGeometry {
-        let visible = screen.visibleFrame.size
-        // Reserve room for the search bar on top and page dots at the bottom.
-        let content = CGSize(width: visible.width, height: visible.height - 168)
-        return resolve(for: content)
     }
 }

@@ -11,6 +11,7 @@
 import CoreFoundation
 import Darwin
 import Foundation
+import Synchronization
 
 enum TrackpadGesturePreset: String, CaseIterable, Identifiable, Sendable {
     case disabled
@@ -60,10 +61,12 @@ enum SystemTrackpadGesturePreferences {
     }
 }
 
-final class TrackpadGestureService: @unchecked Sendable {
+@MainActor
+final class TrackpadGestureService {
     enum Status: Equatable, Sendable {
         case disabled
         case running
+        case receiving
         case unavailable
         case failed
     }
@@ -73,36 +76,32 @@ final class TrackpadGestureService: @unchecked Sendable {
     var onAction: ((TrackpadGestureAction) -> Void)?
     var onStatusChange: ((Status) -> Void)?
 
-    private let recognitionQueue = DispatchQueue(
-        label: "com.iashes.orbitpad.trackpad-gesture",
-        qos: .userInteractive
-    )
-    private var preset: TrackpadGesturePreset = .disabled
-    private var recognizer = TrackpadGestureRecognizer()
-    private var recognitionGeneration: UInt = 0
-    private var activeDeviceAddresses = Set<UInt>()
+    nonisolated private static let recognition = Mutex(TrackpadFrameRouter())
 
     private var frameworkHandle: UnsafeMutableRawPointer?
     private var functions: MultitouchFunctions?
     private var retainedDeviceList: CFArray?
     private var devices: [MTDeviceRef] = []
     private var status: Status = .disabled
+    private let deviceMonitor = TrackpadDeviceMonitor()
+    private var activePreset: TrackpadGesturePreset = .disabled
+    private var reconnect: Task<Void, Never>?
 
     private init() {}
 
     func start(preset: TrackpadGesturePreset) {
-        recognitionQueue.sync {
-            recognitionGeneration &+= 1
-            self.preset = preset
-            recognizer.reset()
-            activeDeviceAddresses.removeAll()
-        }
+        reconnect?.cancel()
+        reconnect = nil
+        activePreset = preset
+        Self.recognition.withLock { $0.configure(.disabled, devices: []) }
         stopDevices()
 
         guard preset != .disabled else {
+            deviceMonitor.stop()
             publish(.disabled)
             return
         }
+        deviceMonitor.start()
         guard loadFrameworkIfNeeded(), let functions else {
             publish(.unavailable)
             return
@@ -119,7 +118,14 @@ final class TrackpadGestureService: @unchecked Sendable {
             return UnsafeMutableRawPointer(mutating: value)
         }
 
-        devices = availableDevices.filter { device in
+        let mouseFamilies = TrackpadDeviceMonitor.mouseFamilies()
+        let trackpads = availableDevices.filter { device in
+            var family: Int32 = 0
+            guard functions.familyID?(device, &family) == 0 else { return true }
+            return !mouseFamilies.contains(family)
+        }
+        guard !trackpads.isEmpty else { publish(.unavailable); return }
+        devices = trackpads.filter { device in
             functions.registerFrameCallback(device, orbitPadTrackpadFrameCallback)
             guard functions.startDevice(device, 0) == 0 else {
                 functions.unregisterFrameCallback?(device, orbitPadTrackpadFrameCallback)
@@ -128,9 +134,7 @@ final class TrackpadGestureService: @unchecked Sendable {
             return true
         }
         let addresses = Set(devices.map { UInt(bitPattern: $0) })
-        recognitionQueue.sync {
-            activeDeviceAddresses = addresses
-        }
+        Self.recognition.withLock { $0.configure(preset, devices: addresses) }
         publish(devices.isEmpty ? .failed : .running)
     }
 
@@ -138,29 +142,34 @@ final class TrackpadGestureService: @unchecked Sendable {
         start(preset: preset)
     }
 
+    func deviceListChanged() {
+        guard activePreset != .disabled else { return }
+        reconnect?.cancel()
+        reconnect = Task { [weak self] in
+            // Allow the Bluetooth transport and the multitouch driver to settle.
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            guard let self, activePreset != .disabled else { return }
+            reconnect = nil
+            start(preset: activePreset)
+        }
+    }
+
     func retryIfNeeded(preset: TrackpadGesturePreset) {
         guard preset != .disabled else {
             if status != .disabled { start(preset: .disabled) }
             return
         }
-        guard status != .running else { return }
+        if (status == .running || status == .receiving), preset == activePreset, deviceMonitor.isMonitoring { return }
         start(preset: preset)
     }
 
     func restartAfterWake(preset: TrackpadGesturePreset) {
-        guard preset != .disabled else { return }
+        guard preset != .disabled || activePreset != .disabled else { return }
         start(preset: preset)
     }
 
     func stop() {
-        recognitionQueue.sync {
-            recognitionGeneration &+= 1
-            preset = .disabled
-            recognizer.reset()
-            activeDeviceAddresses.removeAll()
-        }
-        stopDevices()
-        publish(.disabled)
+        start(preset: .disabled)
         if let frameworkHandle {
             dlclose(frameworkHandle)
             self.frameworkHandle = nil
@@ -172,21 +181,20 @@ final class TrackpadGestureService: @unchecked Sendable {
         status
     }
 
-    fileprivate func receiveFrame(
+    nonisolated fileprivate static func receiveFrame(
         device: MTDeviceRef?,
         touches: UnsafeMutableRawPointer?,
         count: Int,
         timestamp: Double
     ) {
-        guard let device else { return }
+        guard let device, (0...16).contains(count), timestamp.isFinite else { return }
         let deviceAddress = UInt(bitPattern: device)
-        let safeCount = min(max(count, 0), 16)
         var samples: [TrackpadTouchSample] = []
-        samples.reserveCapacity(safeCount)
+        samples.reserveCapacity(count)
 
-        if let touches {
-            let typedTouches = touches.bindMemory(to: MTTouch.self, capacity: safeCount)
-            for index in 0..<safeCount {
+        if let touches, count > 0 {
+            let typedTouches = touches.assumingMemoryBound(to: MTTouch.self)
+            for index in 0..<count {
                 let touch = typedTouches[index]
                 guard touch.state == 3 || touch.state == 4 else { continue }
                 samples.append(
@@ -199,27 +207,23 @@ final class TrackpadGestureService: @unchecked Sendable {
             }
         }
 
-        recognitionQueue.async { [weak self] in
-            guard let self,
-                  activeDeviceAddresses.contains(deviceAddress) else { return }
-            let generation = recognitionGeneration
-            guard
-                  let action = recognizer.consume(
-                    samples: samples,
-                    timestamp: timestamp,
-                    preset: preset
-                  ) else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self,
-                      self.isCurrentGeneration(generation) else { return }
-                self.onAction?(action)
-            }
+        // No per-frame queue backlog. Never call AppKit or device APIs under the lock.
+        let result = recognition.withLock { router -> (generation: UInt, action: TrackpadGestureAction?)? in
+            let hadTouch = router.receivedTouch
+            let action = router.consume(device: deviceAddress, samples: samples, timestamp: timestamp)?.action
+            // Report the first valid contact once per connection. Ordinary
+            // motion after that stays entirely off the main actor.
+            guard action != nil || (!hadTouch && router.receivedTouch) else { return nil }
+            return (router.generation, action)
         }
-    }
-
-    private func isCurrentGeneration(_ generation: UInt) -> Bool {
-        recognitionQueue.sync {
-            recognitionGeneration == generation
+        guard let result else { return }
+        Task { @MainActor in
+            guard recognition.withLock({ $0.generation }) == result.generation else { return }
+            if let action = result.action {
+                shared.onAction?(action)
+            } else {
+                shared.publish(.receiving)
+            }
         }
     }
 
@@ -262,6 +266,7 @@ final class TrackpadGestureService: @unchecked Sendable {
         frameworkHandle = handle
         functions = MultitouchFunctions(
             createDeviceList: createDeviceList,
+            familyID: symbol("MTDeviceGetFamilyID", in: handle),
             registerFrameCallback: registerFrameCallback,
             unregisterFrameCallback: unregister,
             startDevice: startDevice,
@@ -274,7 +279,8 @@ final class TrackpadGestureService: @unchecked Sendable {
         guard status != next else { return }
         status = next
         DispatchQueue.main.async { [weak self] in
-            self?.onStatusChange?(next)
+            guard let self, status == next else { return }
+            onStatusChange?(next)
         }
     }
 
@@ -282,112 +288,6 @@ final class TrackpadGestureService: @unchecked Sendable {
         guard let pointer = dlsym(handle, name) else { return nil }
         return unsafeBitCast(pointer, to: T.self)
     }
-}
-
-struct TrackpadGestureRecognizer {
-    private enum Configuration {
-        static let pinchInScale: Float = 0.74
-        static let pinchOutScale: Float = 1.26
-        static let triggerCooldown: TimeInterval = 0.42
-    }
-
-    private var initialPinchRadius: Float?
-    private var didTrigger = false
-    private var lastTriggerAt = -Double.greatestFiniteMagnitude
-
-    mutating func consume(
-        samples: [TrackpadTouchSample],
-        timestamp: Double,
-        preset: TrackpadGesturePreset
-    ) -> TrackpadGestureAction? {
-        guard preset != .disabled else {
-            reset()
-            return nil
-        }
-
-        if samples.isEmpty {
-            resetSequence()
-            return nil
-        }
-
-        let currentCentroid = centroid(of: samples)
-        guard let requiredTouchCount = requiredTouchCount(for: preset),
-              samples.count == requiredTouchCount,
-              !didTrigger else {
-            return nil
-        }
-
-        let radius = meanRadius(of: samples, around: currentCentroid)
-        guard radius > 0.001 else { return nil }
-        if initialPinchRadius == nil {
-            initialPinchRadius = radius
-            return nil
-        }
-        guard let initialPinchRadius,
-              timestamp - lastTriggerAt >= Configuration.triggerCooldown else { return nil }
-
-        let scale = radius / initialPinchRadius
-        let action: TrackpadGestureAction?
-        if scale <= Configuration.pinchInScale {
-            action = .show
-        } else if scale >= Configuration.pinchOutScale {
-            action = .hide
-        } else {
-            action = nil
-        }
-
-        if action != nil {
-            didTrigger = true
-            lastTriggerAt = timestamp
-        }
-        return action
-    }
-
-    mutating func reset() {
-        resetSequence()
-        lastTriggerAt = -Double.greatestFiniteMagnitude
-    }
-
-    private func requiredTouchCount(for preset: TrackpadGesturePreset) -> Int? {
-        switch preset {
-        case .disabled: return nil
-        case .fourFingerPinch: return 4
-        case .fiveFingerPinch: return 5
-        }
-    }
-
-    private mutating func resetSequence() {
-        initialPinchRadius = nil
-        didTrigger = false
-    }
-
-    private func centroid(of samples: [TrackpadTouchSample]) -> SIMD2<Float> {
-        let total = samples.reduce(SIMD2<Float>(repeating: 0)) { partial, sample in
-            partial + SIMD2(sample.x, sample.y)
-        }
-        return total / Float(max(samples.count, 1))
-    }
-
-    private func meanRadius(
-        of samples: [TrackpadTouchSample],
-        around centroid: SIMD2<Float>
-    ) -> Float {
-        let total = samples.reduce(Float.zero) { partial, sample in
-            partial + simdDistance(SIMD2(sample.x, sample.y), centroid)
-        }
-        return total / Float(max(samples.count, 1))
-    }
-
-    private func simdDistance(_ lhs: SIMD2<Float>, _ rhs: SIMD2<Float>) -> Float {
-        let delta = lhs - rhs
-        return sqrt(delta.x * delta.x + delta.y * delta.y)
-    }
-}
-
-struct TrackpadTouchSample: Sendable {
-    let id: Int32
-    let x: Float
-    let y: Float
 }
 
 private struct MTPoint {
@@ -441,6 +341,7 @@ private typealias MTDeviceStopFunction = @convention(c) (MTDeviceRef) -> Int32
 
 private struct MultitouchFunctions {
     let createDeviceList: MTDeviceCreateListFunction
+    let familyID: (@convention(c) (MTDeviceRef, UnsafeMutablePointer<Int32>) -> Int32)?
     let registerFrameCallback: MTRegisterFrameCallbackFunction
     let unregisterFrameCallback: MTUnregisterFrameCallbackFunction?
     let startDevice: MTDeviceStartFunction
@@ -449,7 +350,7 @@ private struct MultitouchFunctions {
 
 private let orbitPadTrackpadFrameCallback: MTFrameCallbackFunction = {
     device, touches, count, timestamp, _ in
-    TrackpadGestureService.shared.receiveFrame(
+    TrackpadGestureService.receiveFrame(
         device: device,
         touches: touches,
         count: count,

@@ -12,7 +12,7 @@ struct FolderItem: Codable, Identifiable, Hashable {
     var name: String
     var children: [AppItem]
 
-    init(id: UUID = UUID(), name: String = "Folder", children: [AppItem] = []) {
+    init(id: UUID = UUID(), name: String = AppSettings.currentText(.folderPlaceholder), children: [AppItem] = []) {
         self.id = id
         self.name = name
         self.children = children

@@ -16,6 +16,19 @@ struct AppCatalogSnapshot: Sendable {
     let apps: [String: AppItem]   // id -> AppItem
     let ordered: [AppItem]
     let orderedFolders: [CatalogFolder]
+    var removedIDs: Set<String> = []
+
+    // A fresh scan changes lastSeenAt even when the visible catalog is identical.
+    func matches(_ other: Self) -> Bool {
+        removedIDs == other.removedIDs && apps.count == other.apps.count && apps.allSatisfy { id, app in
+            guard let old = other.apps[id] else { return false }
+            return old.bundleURL == app.bundleURL && old.displayName == app.displayName
+                && old.aliases == app.aliases && old.isHidden == app.isHidden
+                && old.isSystemApp == app.isSystemApp && old.installedAt == app.installedAt
+        } && orderedFolders.elementsEqual(other.orderedFolders) {
+            $0.id == $1.id && $0.name == $1.name && $0.children.map(\.id) == $1.children.map(\.id)
+        }
+    }
 }
 
 /// A real Finder/Application-folder grouping discovered on disk.
@@ -24,12 +37,19 @@ struct CatalogFolder: Sendable {
     let name: String
     let sourceURL: URL
     let children: [AppItem]
+
+    static let utilitiesURL = URL(filePath: "/System/Applications/Utilities", directoryHint: .isDirectory)
+
+    var isSystemGroup: Bool {
+        sourceURL == Self.utilitiesURL || children.allSatisfy(\.isSystemApp)
+    }
 }
 
 private struct DirectoryScanResult: Sendable {
     let priority: Int
+    var readableRoot: URL?
     var directApps: [AppItem] = []
-    var folders: [CatalogFolder] = []
+    var folders: [(sourceURL: URL, children: [AppItem])] = []
 }
 
 private struct ApplicationScanRoot: Sendable {
@@ -46,10 +66,11 @@ actor AppCatalogService {
     }
 
     /// Scan all roots and return a deduplicated, name-sorted snapshot.
-    func scan() async -> AppCatalogSnapshot {
+    func scan(checking saved: [Page] = []) async -> AppCatalogSnapshot {
         var seenResolvedPaths = Set<String>()
         var byId = [String: AppItem]()
-        var orderedFolders = [CatalogFolder]()
+        var folderMembers = [URL: [String]]()
+        var folderOrder = [URL]()
         let roots = overriddenSearchRoots.map(Self.makeScanRoots) ?? Self.applicationScanRoots()
         var results = [DirectoryScanResult]()
 
@@ -62,46 +83,69 @@ actor AppCatalogService {
             }
         }
 
-        // Task-group completion order is intentionally nondeterministic. Merge
-        // by root priority so duplicate installations always resolve to the
-        // same public URL and never reshuffle between scans.
+        // Keep URL selection independent of grouping. A preferred loose alias
+        // can win the launch URL without losing its real directory membership.
         for result in results.sorted(by: { $0.priority < $1.priority }) {
             for app in result.directApps {
-                guard Self.claim(
-                    app,
-                    seenResolvedPaths: &seenResolvedPaths,
-                    byId: &byId
-                ) else { continue }
+                Self.claim(app, seenResolvedPaths: &seenResolvedPaths, byId: &byId)
             }
-
-            for folder in result.folders.sorted(by: {
-                $0.name.localizedStandardCompare($1.name) == .orderedAscending
-            }) {
-                var children = [AppItem]()
-                for child in folder.children.sorted(by: {
-                    $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
-                }) {
-                    guard Self.claim(
-                        child,
-                        seenResolvedPaths: &seenResolvedPaths,
-                        byId: &byId
-                    ) else { continue }
-                    children.append(child)
+            for folder in result.folders {
+                let source = folder.sourceURL
+                guard !folder.children.isEmpty else { continue }
+                if folderMembers[source] == nil { folderOrder.append(source) }
+                for child in folder.children {
+                    Self.claim(child, seenResolvedPaths: &seenResolvedPaths, byId: &byId)
+                    folderMembers[source, default: []].append(child.id)
                 }
-                guard children.count > 1 else { continue }
-                orderedFolders.append(CatalogFolder(
-                    id: folder.id,
-                    name: folder.name,
-                    sourceURL: folder.sourceURL,
-                    children: children
-                ))
             }
         }
 
+        var grouped = Set<String>()
+        let orderedFolders = folderOrder.compactMap { source -> CatalogFolder? in
+            var seen = Set<String>()
+            let children = (folderMembers[source] ?? []).compactMap { id -> AppItem? in
+                guard !grouped.contains(id), seen.insert(id).inserted else { return nil }
+                return byId[id]
+            }
+            guard children.count > 1 else { return nil }
+            grouped.formUnion(seen)
+            return CatalogFolder(
+                id: Self.stableFolderID(for: source),
+                name: Self.localizedDisplayName(for: source, fallback: source.lastPathComponent),
+                sourceURL: source,
+                children: children.sorted {
+                    $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+                }
+            )
+        }
         let ordered = byId.values.sorted { lhs, rhs in
             lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
         }
-        return AppCatalogSnapshot(apps: byId, ordered: ordered, orderedFolders: orderedFolders)
+        // An absent ID alone can mean a disconnected drive, a permission
+        // failure or a bundle whose metadata is being updated.
+        let readable = results.compactMap { $0.readableRoot?.standardizedFileURL.path }
+        var removed = Set<String>()
+        func check(_ app: AppItem) {
+            guard byId[app.id] == nil else { return }
+            let path = app.bundleURL.standardizedFileURL.path
+            guard readable.contains(where: { path.hasPrefix($0 + "/") }) else { return }
+            do {
+                _ = try FileManager.default.attributesOfItem(atPath: path)
+            } catch CocoaError.fileReadNoSuchFile {
+                removed.insert(app.id)
+            } catch {
+                // An inaccessible app is not a confirmed removal.
+            }
+        }
+        for page in saved {
+            for item in page.items {
+                switch item {
+                case .app(let app): check(app)
+                case .folder(let folder): folder.children.forEach(check)
+                }
+            }
+        }
+        return AppCatalogSnapshot(apps: byId, ordered: ordered, orderedFolders: orderedFolders, removedIDs: removed)
     }
 
     /// Public Foundation search domains cover user, local, network, system, and
@@ -111,11 +155,11 @@ actor AppCatalogService {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
         var candidates = [
-            URL(fileURLWithPath: "/Applications", isDirectory: true),
-            home.appendingPathComponent("Applications", isDirectory: true),
-            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
-            URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true),
-            URL(fileURLWithPath: "/Library/CoreServices/Applications", isDirectory: true),
+            URL(filePath: "/Applications", directoryHint: .isDirectory),
+            home.appending(path: "Applications", directoryHint: .isDirectory),
+            URL(filePath: "/System/Applications", directoryHint: .isDirectory),
+            URL(filePath: "/System/Library/CoreServices/Applications", directoryHint: .isDirectory),
+            URL(filePath: "/Library/CoreServices/Applications", directoryHint: .isDirectory),
         ]
         candidates.append(contentsOf: fm.urls(for: .applicationDirectory, in: .allDomainsMask))
         candidates.append(contentsOf: fm.urls(for: .allApplicationsDirectory, in: .allDomainsMask))
@@ -125,7 +169,7 @@ actor AppCatalogService {
             options: [.skipHiddenVolumes]
         ) {
             for volume in volumes where volume.path != "/" {
-                candidates.append(volume.appendingPathComponent("Applications", isDirectory: true))
+                candidates.append(volume.appending(path: "Applications", directoryHint: .isDirectory))
             }
         }
 
@@ -164,17 +208,16 @@ actor AppCatalogService {
         _ app: AppItem,
         seenResolvedPaths: inout Set<String>,
         byId: inout [String: AppItem]
-    ) -> Bool {
+    ) {
         let resolvedPath = app.bundleURL
             .resolvingSymlinksInPath()
             .standardizedFileURL
             .path
         guard !seenResolvedPaths.contains(resolvedPath), byId[app.id] == nil else {
-            return false
+            return
         }
         seenResolvedPaths.insert(resolvedPath)
         byId[app.id] = app
-        return true
     }
 
     /// Enumerate a root directory. Direct .app bundles become loose apps, while
@@ -188,7 +231,7 @@ actor AppCatalogService {
             options: []
         ) else { return DirectoryScanResult(priority: root.priority) }
 
-        var result = DirectoryScanResult(priority: root.priority)
+        var result = DirectoryScanResult(priority: root.priority, readableRoot: root.url)
         for entry in contents.sorted(by: { $0.path < $1.path }) {
             // Some public system aliases carry the Finder `hidden` flag. Do not
             // use `.skipsHiddenFiles`; exclude only actual dotfiles/helpers.
@@ -207,16 +250,20 @@ actor AppCatalogService {
             }
 
             let children = scanAppsRecursively(in: entry)
-            if root.groupsTopLevelFolders, children.count > 1 {
-                result.folders.append(CatalogFolder(
-                    id: stableFolderID(for: entry),
-                    name: localizedDisplayName(for: entry, fallback: entry.lastPathComponent),
-                    sourceURL: entry,
-                    children: children
-                ))
+            if entry.path == "/Applications/Utilities" || entry.path == CatalogFolder.utilitiesURL.path {
+                result.folders.append((CatalogFolder.utilitiesURL, children))
+            } else if root.groupsTopLevelFolders, children.count > 1 {
+                result.folders.append((entry, children))
             } else {
                 result.directApps.append(contentsOf: children)
             }
+        }
+
+        // macOS also installs launchable utilities outside the Finder folder.
+        // Use its stable identity, including when the display name is localized.
+        if root.url.path == "/System/Library/CoreServices/Applications" {
+            result.folders.append((CatalogFolder.utilitiesURL, result.directApps))
+            result.directApps.removeAll()
         }
         return result
     }
@@ -301,16 +348,34 @@ actor AppCatalogService {
             bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String,
             publicURL.deletingPathExtension().lastPathComponent
         ]) ?? publicURL.deletingPathExtension().lastPathComponent
-        let isSystem = publicURL.path.hasPrefix("/System/")
-            || resolved.path.hasPrefix("/System/")
-        return AppItem(
+        let isSystem = AppItem.isSystemBundle(publicURL, identifier: bundleId, resolved: resolved)
+        var app = AppItem(
             bundleIdentifier: bundleId,
             displayName: displayName,
-            aliases: [],
+            aliases: searchAliases(for: bundle, url: launchURL, displayName: displayName),
             bundleURL: launchURL,
             isSystemApp: isSystem,
             lastSeenAt: Date()
         )
+        let dates = try? publicURL.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey])
+        app.installedAt = dates?.addedToDirectoryDate ?? dates?.creationDate
+        return app
+    }
+
+    // Read names on the catalog worker, never while the user is typing.
+    nonisolated static func searchAliases(for bundle: Bundle?, url: URL, displayName: String) -> [String] {
+        var names = Set([url.deletingPathExtension().lastPathComponent])
+        if let bundle {
+            for key in ["CFBundleDisplayName", "CFBundleName"] {
+                if let raw = bundle.infoDictionary?[key] as? String { names.insert(raw) }
+                for language in ["en", "zh-Hans", "zh-Hant"] {
+                    let name = bundle.localizedString(forKey: key, value: nil, table: "InfoPlist",
+                                                      localizations: [Locale.Language(identifier: language)])
+                    if name != key { names.insert(name) }
+                }
+            }
+        }
+        return names.filter { !$0.isEmpty && $0 != displayName }.sorted()
     }
 
     nonisolated private static func resolvedFinderAliasTarget(for url: URL) -> URL? {

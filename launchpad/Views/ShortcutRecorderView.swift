@@ -10,22 +10,20 @@ import SwiftUI
 
 struct ShortcutRecorderView: NSViewRepresentable {
     let hotkey: Hotkey?
+    let language: AppSettings.Language
     let idleTitle: String
     let recordingTitle: String
     let onChange: (Hotkey?) -> Void
     let onRecordingChanged: (Bool) -> Void
 
     func makeNSView(context: Context) -> ShortcutRecorderButton {
-        let button = ShortcutRecorderButton()
-        button.onChange = onChange
-        button.idleTitle = idleTitle
-        button.recordingTitle = recordingTitle
-        button.onRecordingChanged = onRecordingChanged
-        button.updateDisplayedHotkey(hotkey)
-        return button
+        ShortcutRecorderButton()
     }
 
     func updateNSView(_ button: ShortcutRecorderButton, context: Context) {
+        button.language = language
+        button.setAccessibilityLabel(idleTitle)
+        button.setAccessibilityIdentifier("settings.recordShortcut")
         button.onChange = onChange
         button.idleTitle = idleTitle
         button.recordingTitle = recordingTitle
@@ -39,24 +37,26 @@ struct ShortcutRecorderView: NSViewRepresentable {
 }
 
 final class ShortcutRecorderButton: NSButton {
+    var language: AppSettings.Language = .system
     var onChange: ((Hotkey?) -> Void)?
     var onRecordingChanged: ((Bool) -> Void)?
-    var idleTitle = "Record Shortcut"
-    var recordingTitle = "Press shortcut…"
+    var idleTitle = AppSettings.currentText(.recordShortcut)
+    var recordingTitle = AppSettings.currentText(.recordingShortcut)
 
     private var displayedHotkey: Hotkey?
-    private var isRecording = false
+    private(set) var isRecording = false
+    private var outsideClick: Any?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        bezelStyle = .rounded
-        controlSize = .regular
+        isBordered = false
+        font = .systemFont(ofSize: 13, weight: .semibold)
         setButtonType(.momentaryPushIn)
         target = self
         action = #selector(beginRecording)
         focusRingType = .default
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(greaterThanOrEqualToConstant: 150).isActive = true
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
 
     required init?(coder: NSCoder) {
@@ -67,26 +67,43 @@ final class ShortcutRecorderButton: NSButton {
 
     func updateDisplayedHotkey(_ hotkey: Hotkey?) {
         displayedHotkey = hotkey
-        guard !isRecording else { return }
-        title = hotkey?.displayName ?? idleTitle
+        refreshTitle()
+    }
+
+    private func refreshTitle() {
+        title = isRecording ? recordingTitle : displayedHotkey?.displayName(in: language) ?? idleTitle
+        image = NSImage(systemSymbolName: isRecording ? "keyboard" : "pencil", accessibilityDescription: nil)
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        contentTintColor = isRecording ? .controlAccentColor : .labelColor
+        setAccessibilityValue(title)
     }
 
     @objc private func beginRecording() {
-        guard !isRecording else { return }
+        guard let window else { return }
+        if isRecording { window.makeFirstResponder(nil); return }
+        guard window.makeFirstResponder(self) else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey(_:)),
+                                               name: NSWindow.didResignKeyNotification, object: window)
         isRecording = true
-        title = recordingTitle
+        outsideClick = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, let window = self.window else { return event }
+            if event.window !== window || !bounds.contains(convert(event.locationInWindow, from: nil)) {
+                window.makeFirstResponder(nil)
+            }
+            return event
+        }
+        refreshTitle()
         onRecordingChanged?(true)
-        window?.makeFirstResponder(self)
+    }
+
+    @objc private func windowResignedKey(_ notification: Notification) {
+        cancelRecording()
     }
 
     override func resignFirstResponder() -> Bool {
-        let wasRecording = isRecording
         let result = super.resignFirstResponder()
-        if result, wasRecording {
-            isRecording = false
-            title = displayedHotkey?.displayName ?? idleTitle
-            onRecordingChanged?(false)
-        }
+        if result { cancelRecording() }
         return result
     }
 
@@ -102,20 +119,21 @@ final class ShortcutRecorderButton: NSButton {
             return
         }
 
+        guard !event.isARepeat else { return }
+        let modifiers = carbonModifiers(from: event.modifierFlags)
         switch event.keyCode {
         case 0x35: // Escape
             window?.makeFirstResponder(nil)
             return
-        case 0x33, 0x75: // Delete / Forward Delete
+        case 0x33 where modifiers == 0, 0x75 where modifiers == 0:
             finishRecording(nil)
             return
         default:
             break
         }
 
-        let modifiers = carbonModifiers(from: event.modifierFlags)
         let keyCode = UInt32(event.keyCode)
-        guard modifiers != 0 || Self.functionKeyCodes.contains(keyCode) else {
+        guard modifiers != 0 || Hotkey.functionKeyCodes.contains(keyCode) else {
             NSSound.beep()
             return
         }
@@ -124,20 +142,19 @@ final class ShortcutRecorderButton: NSButton {
 
     func cancelRecording() {
         guard isRecording else { return }
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        if let outsideClick { NSEvent.removeMonitor(outsideClick) }
+        outsideClick = nil
         isRecording = false
-        title = displayedHotkey?.displayName ?? idleTitle
+        refreshTitle()
         onRecordingChanged?(false)
     }
 
     private func finishRecording(_ hotkey: Hotkey?) {
         displayedHotkey = hotkey
-        isRecording = false
-        title = hotkey?.displayName ?? idleTitle
-        onRecordingChanged?(false)
+        onChange?(hotkey)
+        cancelRecording()
         window?.makeFirstResponder(nil)
-        DispatchQueue.main.async { [weak self] in
-            self?.onChange?(hotkey)
-        }
     }
 
     private func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
@@ -149,8 +166,4 @@ final class ShortcutRecorderButton: NSButton {
         return result
     }
 
-    private static let functionKeyCodes: Set<UInt32> = [
-        0x7A, 0x78, 0x63, 0x76, 0x60, 0x61,
-        0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F
-    ]
 }

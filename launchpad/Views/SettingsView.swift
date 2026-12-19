@@ -1,339 +1,377 @@
-//
-//  SettingsView.swift
-//  OrbitPad
-//
-//  Native, sectioned preferences window.
-//
-
 import AppKit
 import SwiftUI
 
 struct SettingsView: View {
+    static let minimumSize = CGSize(width: 740, height: 500)
+    static let defaultSize = CGSize(width: 846, height: 592)
+
     @ObservedObject var settings: AppSettings
     let actions: SettingsActions
-
-    @State private var selectedPane: Pane = .general
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var selectedPane = Pane.general
+    @State private var hoveredPane: Pane?
     @State private var isPerformingAction = false
-    @State private var feedback: ActionFeedback?
+    @State private var completedAction: UUID?
+    @State private var actionError: String?
     @State private var showsResetConfirmation = false
-
     var body: some View {
-        NavigationSplitView {
+        HStack(spacing: 0) {
             sidebar
-        } detail: {
+                .frame(width: 208)
+                .padding(.leading, 10)
+                .padding(.vertical, 10)
             detail
         }
-        .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 760, idealWidth: 800, minHeight: 560, idealHeight: 600)
+        .background {
+            ZStack {
+                if scheme == .dark {
+                    Color(nsColor: .windowBackgroundColor)
+                } else {
+                    Color(red: 0.965, green: 0.97, blue: 0.98)
+                }
+                RadialGradient(colors: [.blue.opacity(0.18), .indigo.opacity(0.07), .clear],
+                               center: .topLeading, startRadius: 0, endRadius: 425)
+                RadialGradient(colors: [.cyan.opacity(0.09), .clear],
+                               center: .bottomLeading, startRadius: 0, endRadius: 345)
+            }
+        }
+        .ignoresSafeArea()
         .environment(\.layoutDirection, settings.layoutDirection)
         .environment(\.locale, settings.locale)
         .preferredColorScheme(settings.colorScheme)
-        .confirmationDialog(
-            settings.text(.resetLayoutTitle),
-            isPresented: $showsResetConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button(settings.text(.resetLayout), role: .destructive) {
-                perform(actions.resetLayout)
-            }
-            Button(settings.text(.cancel), role: .cancel) {}
-        } message: {
-            Text(settings.text(.resetLayoutMessage))
-        }
-        .onAppear {
-            settings.refreshLaunchAtLoginStatus()
-            settings.refreshGlobalShortcutRegistration()
-            settings.refreshTrackpadServiceIfNeeded()
-        }
-        .onDisappear {
-            settings.setShortcutRecording(false)
+        .onChange(of: selectedPane) { _, _ in
+            completedAction = nil
         }
     }
 
     private var sidebar: some View {
-        List(Pane.allCases, selection: $selectedPane) { pane in
-            Label(settings.text(pane.titleKey), systemImage: pane.systemImage)
-                .tag(pane)
-        }
-        .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 176, ideal: 190, max: 220)
-        .safeAreaInset(edge: .top) {
-            HStack(spacing: 10) {
-                applicationIcon
-                    .frame(width: 28, height: 28)
-                Text("LaunchSpace")
-                    .font(.system(size: 16, weight: .semibold))
-                Spacer()
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9) {
+                applicationIcon.frame(width: 43, height: 43)
+                Text(verbatim: "LaunchSpace")
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 9)
+            .padding(.top, 43)
+            .padding(.bottom, 20)
+
+            VStack(spacing: 4) {
+                ForEach(Pane.allCases) { pane in
+                    let selected = selectedPane == pane
+                    Button {
+                        selectedPane = pane
+                    } label: {
+                        HStack(spacing: 11) {
+                            SettingsSymbol(name: pane.symbol, tint: pane.tint)
+                            Text(settings.text(pane.titleKey))
+                                .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 43)
+                        .contentShape(Rectangle())
+                        .background {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(selected ? Color.accentColor.opacity(scheme == .dark ? 0.28 : 0.14)
+                                      : .primary.opacity(hoveredPane == pane ? 0.055 : 0))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { inside in hoveredPane = inside ? pane : nil }
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("settings.pane." + pane.rawValue)
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: selectedPane)
+            Spacer(minLength: 14)
+            Button(action: actions.openLauncher) {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.grid.3x3.fill")
+                    Text(settings.text(.openOrbitPad))
+                        .font(.system(size: 12, weight: .medium))
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, minHeight: 26)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 6)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 22)
+            if reduceTransparency {
+                shape.fill(Color(nsColor: .controlBackgroundColor))
+            } else {
+                Color.clear.glassEffect(.regular, in: shape)
+            }
         }
     }
 
     private var detail: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(settings.text(selectedPane.titleKey))
-                .font(.system(size: 24, weight: .semibold))
-                .padding(.horizontal, 28)
-                .padding(.top, 24)
-                .padding(.bottom, 12)
-
-            Group {
-                switch selectedPane {
-                case .general:
-                    generalPane
-                case .shortcuts:
-                    shortcutsPane
-                case .layout:
-                    layoutPane
-                case .about:
-                    aboutPane
-                }
+            HStack {
+                Text(settings.text(selectedPane.titleKey))
+                    .font(.system(size: 25, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                actionStatus
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private var generalPane: some View {
-        settingsForm {
-            Section {
-                Picker(settings.text(.theme), selection: deferredThemeSelection) {
-                    ForEach(AppSettings.Theme.allCases) { theme in
-                        Label(settings.title(for: theme), systemImage: theme.systemImage)
-                            .tag(theme)
+            .padding(.horizontal, 32)
+            .padding(.top, 38)
+            .padding(.bottom, 20)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    switch selectedPane {
+                    case .general: generalPane
+                    case .shortcuts: ShortcutSettings(settings: settings)
+                    case .layout: layoutPane
+                    case .about: aboutPane
                     }
                 }
-                .pickerStyle(.segmented)
+                .frame(maxWidth: 690, alignment: .leading)
+                .padding(.horizontal, 32)
+                .padding(.bottom, selectedPane == .layout ? 16 : 28)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .id(selectedPane)
+            .transition(.opacity)
+        }
+        .alert(settings.text(.settings), isPresented: Binding(
+            get: { actionError != nil },
+            set: { if !$0 { actionError = nil } }
+        )) {
+            Button(settings.text(.ok), role: .cancel) {}
+        } message: {
+            Text(actionError ?? "")
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selectedPane)
+        .frame(maxWidth: 754)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
 
-            Section {
-                Picker(settings.text(.language), selection: $settings.language) {
+    private func section<Content: View>(_ key: AppSettings.TextKey, @ViewBuilder content: @escaping () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(settings.text(key))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+                .accessibilityAddTraits(.isHeader)
+            SettingsGroup(content: content)
+        }
+    }
+
+    // MARK: - General
+
+    @ViewBuilder private var generalPane: some View {
+        section(.appearance) {
+            HStack(alignment: .top, spacing: 16) {
+                ForEach(AppSettings.Theme.allCases) { theme in
+                    themeChoice(theme)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 17)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(settings.text(.theme))
+            Divider().padding(.horizontal, 16).opacity(0.62)
+            AppearanceSettings(settings: settings)
+            SettingsDivider()
+            SettingsRow(text: settings.text(.iconSize), symbol: "square.grid.2x2.fill", tint: .indigo) {
+                Picker(settings.text(.iconSize), selection: selection(\.iconSize)) {
+                    ForEach(LauncherIconSize.allCases) { size in
+                        Text(settings.title(for: size)).tag(size)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .accessibilityIdentifier("settings.iconSize")
+            }
+        }
+
+        section(.systemIntegration) {
+            SettingsRow(text: settings.text(.language), symbol: "globe", tint: .blue) {
+                Picker(settings.text(.language), selection: selection(\.language)) {
                     ForEach(AppSettings.Language.allCases) { language in
                         Text(settings.title(for: language)).tag(language)
                     }
                 }
-                .pickerStyle(.menu)
-
-                Toggle(settings.text(.launchAtLogin), isOn: $settings.launchAtLogin)
-
+                .labelsHidden()
+                .fixedSize()
+            }
+            SettingsDivider()
+            SettingsRow(text: settings.text(.launchAtLogin), symbol: "power", tint: .green) {
+                Toggle(settings.text(.launchAtLogin), isOn: Binding(
+                    get: { settings.launchAtLogin },
+                    set: { settings.setLaunchAtLogin($0) }
+                )).toggleStyle(.switch).labelsHidden()
+            }
+            loginStatus
+            SettingsDivider()
+            SettingsRow(text: settings.text(.showMenuBarIcon), symbol: "menubar.rectangle", tint: .gray) {
                 Toggle(settings.text(.showMenuBarIcon), isOn: $settings.showMenuBarIcon)
-
-                if settings.launchAtLogin {
-                    launchAtLoginStatusRow
-                }
+                    .toggleStyle(.switch).labelsHidden()
             }
         }
     }
 
-    private var deferredThemeSelection: Binding<AppSettings.Theme> {
-        Binding(
-            get: { settings.theme },
-            set: { nextTheme in
-                guard nextTheme != settings.theme else { return }
-                DispatchQueue.main.async { [settings] in
-                    guard nextTheme != settings.theme else { return }
-                    settings.theme = nextTheme
-                }
-            }
-        )
+    private func themeChoice(_ theme: AppSettings.Theme) -> some View {
+        SettingsPreviewChoice(title: settings.title(for: theme), selected: settings.theme == theme) {
+            if settings.theme != theme { settings.theme = theme }
+        } preview: { _ in
+            ThemeThumbnail(theme: theme, size: settings.iconSize).frame(height: 95)
+        }
+        .accessibilityIdentifier("settings.theme." + theme.rawValue)
     }
 
-    private var shortcutsPane: some View {
-        settingsForm {
-            Section(settings.text(.hotkey)) {
-                Picker(settings.text(.hotkey), selection: $settings.hotkeyPreset) {
-                    ForEach(AppSettings.HotkeyPreset.allCases) { preset in
-                        Text(settings.title(for: preset)).tag(preset)
-                    }
-                }
-
-                if settings.hotkeyPreset == .custom {
-                    LabeledContent(settings.text(.hotkeyCustom)) {
-                        ShortcutRecorderView(
-                            hotkey: settings.customHotkey,
-                            idleTitle: settings.text(.recordShortcut),
-                            recordingTitle: settings.text(.recordingShortcut),
-                            onChange: settings.setRecordedHotkey,
-                            onRecordingChanged: settings.setShortcutRecording
-                        )
-                        .frame(height: 24)
-                    }
-
-                    Text(settings.text(.shortcutRequirement))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-
-                if settings.shortcutHasLikelyConflict {
-                    Label(settings.text(.shortcutConflictWarning), systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.orange)
-                }
-
-                if settings.hotkeyPreset == .commandF4 {
-                    shortcutCaptureStatus
-                }
+    // Native pickers can call their setter during a SwiftUI view update.
+    private func selection<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<AppSettings, Value>) -> Binding<Value> {
+        Binding(get: { settings[keyPath: keyPath] }, set: { value in
+            DispatchQueue.main.async { [settings] in
+                guard settings[keyPath: keyPath] != value else { return }
+                settings[keyPath: keyPath] = value
             }
+        })
+    }
 
-            Section(settings.text(.keyboardAndTrackpad)) {
-                LabeledContent(settings.text(.pageNavigationShortcut)) {
-                    Text("⌘←  ⌘→")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
-                }
-
-                Button(settings.text(.openKeyboardSettings)) {
-                    settings.openKeyboardSettings()
-                }
-
-                Picker(settings.text(.trackpadGesture), selection: $settings.trackpadGesture) {
-                    ForEach(TrackpadGesturePreset.allCases) { gesture in
-                        Text(settings.title(for: gesture)).tag(gesture)
-                    }
-                }
-
-                if settings.trackpadGesture != .disabled {
-                    Text(settings.trackpadGestureDescription)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-
-                    if settings.hasSystemAppsGestureConflict {
-                        systemAppsGestureConflict
-                    }
-
-                    if settings.trackpadServiceStatus != .running {
-                        Label(
-                            settings.trackpadStatusText,
-                            systemImage: "exclamationmark.triangle.fill"
-                        )
-                        .foregroundStyle(.orange)
-                    }
-
-                    Text(settings.text(.trackpadPrivateAPIHint))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-
-                    if !settings.hasSystemAppsGestureConflict {
-                        Text(settings.text(.gestureConflictHint))
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Button(settings.text(.openTrackpadSettings)) {
-                        settings.openTrackpadSettings()
-                    }
-                }
-            }
+    @ViewBuilder private var loginStatus: some View {
+        switch settings.launchAtLoginState {
+        case .enabled, .disabled: EmptyView()
+        case .requiresApproval:
+            notice(settings.text(.launchAtLoginRequiresApproval))
+            systemLink(.openLoginItemsSettings, action: settings.openLoginItemsSettings)
+        case .unavailable:
+            notice([settings.text(.launchAtLoginUnavailable), settings.launchAtLoginError].compactMap { $0 }.joined(separator: "\n"))
         }
     }
 
-    private var systemAppsGestureConflict: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label(
-                settings.text(.systemAppsGestureConflictTitle),
-                systemImage: "exclamationmark.triangle.fill"
-            )
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.orange)
-
-            Text(settings.text(.systemAppsGestureConflictMessage))
-                .font(.system(size: 11))
-                .foregroundStyle(.primary)
-
+    private func systemLink(_ key: AppSettings.TextKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(settings.text(key))
+                Image(systemName: "arrow.up.forward").font(.system(size: 10, weight: .semibold))
+            }
         }
-        .padding(10)
-        .background(Color.orange.opacity(0.10))
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(Color.orange.opacity(0.28), lineWidth: 1)
+        .buttonStyle(.link)
+        .font(.system(size: 12, weight: .medium))
+        .padding(.leading, 52)
+        .padding(.trailing, 16)
+        .padding(.bottom, 15)
+    }
+
+    private func notice(_ message: String, title: String? = nil) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 4) {
+                if let title { Text(title).fontWeight(.semibold) }
+                Text(message).textSelection(.enabled)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
+        .font(.system(size: 12))
+        .lineSpacing(2)
+        .padding(12)
+        .background(.orange.opacity(0.10), in: .rect(cornerRadius: 10))
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
+    }
+
+    // MARK: - Layout
+
+    private var vertical: Bool { settings.scrollDirection == .vertical }
+
+    private func scrollChoice(_ direction: LauncherScrollDirection) -> some View {
+        let title = settings.text(direction == .horizontal ? .horizontalPages : .verticalScroll)
+        return SettingsPreviewChoice(title: title, selected: settings.scrollDirection == direction) {
+            if settings.scrollDirection != direction { settings.scrollDirection = direction }
+        } preview: { hovered in
+            ScrollDirectionThumbnail(direction: direction, size: settings.iconSize, hovered: hovered)
+                .frame(height: 138)
+        }
+        .accessibilityIdentifier("settings.scrollDirection." + direction.rawValue)
     }
 
     private var layoutPane: some View {
-        settingsForm {
-            Section {
-                LabeledContent(settings.text(.layoutFixedGrid)) {
-                    Text("7 × 5")
-                        .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            section(.scrollDirection) {
+                HStack(alignment: .top, spacing: 16) {
+                    scrollChoice(.horizontal)
+                    scrollChoice(.vertical)
                 }
-
-                Button {
-                    perform(actions.refreshApplications)
-                } label: {
-                    Label(settings.text(.refreshApplications), systemImage: "arrow.clockwise")
-                }
-                .disabled(isPerformingAction)
-
-                Button {
+                .padding(.horizontal, 18)
+                .padding(.top, 17)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(settings.text(.scrollDirection))
+                Text(settings.text(vertical ? .continuousDescription : .gridDescription))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+            }
+            SettingsGroup {
+                SettingsActionRow(text: settings.text(.refreshApplications), symbol: "arrow.clockwise", tint: .blue,
+                                  accessory: "arrow.triangle.2.circlepath") { perform(actions.refreshApplications) }
+            }
+            SettingsGroup {
+                SettingsActionRow(text: settings.text(.resetLayout), symbol: "arrow.counterclockwise", tint: .red,
+                                  accessory: "ellipsis", destructive: true) {
                     showsResetConfirmation = true
-                } label: {
-                    Label(settings.text(.resetLayout), systemImage: "arrow.counterclockwise")
                 }
-                .disabled(isPerformingAction)
-            }
-
-            Section(settings.text(.dataLocation)) {
-                Button {
-                    perform(actions.revealLayoutFile)
-                } label: {
-                    Label(settings.text(.revealLayoutFile), systemImage: "folder")
-                }
-
-                HStack(spacing: 10) {
-                    Button {
-                        perform(actions.exportLayout)
-                    } label: {
-                        Label(settings.text(.exportLayout), systemImage: "square.and.arrow.up")
-                    }
-
-                    Button {
-                        perform(actions.importLayout)
-                    } label: {
-                        Label(settings.text(.importLayout), systemImage: "square.and.arrow.down")
-                    }
-                }
-                .disabled(isPerformingAction)
-            }
-
-            if isPerformingAction {
-                Section {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            } else if let feedback, feedback.isError {
-                Section {
-                    Label(feedback.message, systemImage: feedback.systemImage)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.red)
-                        .textSelection(.enabled)
+                .confirmationDialog(settings.text(.resetLayoutTitle), isPresented: $showsResetConfirmation,
+                                    titleVisibility: .visible) {
+                    Button(settings.text(.resetLayout), role: .destructive) { perform(actions.resetLayout) }
+                    Button(settings.text(.cancel), role: .cancel) {}
+                } message: {
+                    Text(settings.text(.resetLayoutMessage))
                 }
             }
         }
+        .disabled(isPerformingAction)
     }
 
-    private var aboutPane: some View {
-        settingsForm {
-            Section {
-                HStack(spacing: 16) {
-                    applicationIcon
-                        .frame(width: 56, height: 56)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("LaunchSpace")
-                            .font(.system(size: 20, weight: .semibold))
-                        Text("\(settings.text(.applicationVersion)) \(appVersion)")
-                            .foregroundStyle(.secondary)
-                    }
-                }
+    // MARK: - About
 
-                LabeledContent(settings.text(.dataLocation)) {
-                    Text("~/Library/Application Support/LaunchSpace/layout.json")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
+    @ViewBuilder private var aboutPane: some View {
+        VStack(spacing: 8) {
+            applicationIcon.frame(width: 112, height: 112)
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 6)
+            Text(verbatim: "LaunchSpace")
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+            Text(verbatim: settings.text(.applicationVersion) + " " + appVersion)
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .background {
+            SettingsWallpaper(dark: scheme == .dark)
+                .opacity(scheme == .dark ? 0.48 : 0.28)
+                .clipShape(.rect(cornerRadius: 20))
+        }
+
+        section(.dataLocation) {
+            HStack(spacing: 12) {
+                SettingsSymbol(name: "internaldrive.fill", tint: .gray)
+                Text(settings.text(.localStorage))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
+            .padding(16)
         }
     }
 
@@ -345,92 +383,43 @@ struct SettingsView: View {
             .accessibilityHidden(true)
     }
 
-    private func settingsForm<Content: View>(
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        Form(content: content)
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .padding(.horizontal, 12)
+    private var appVersion: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return [version, build.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
     }
 
-    @ViewBuilder
-    private var launchAtLoginStatusRow: some View {
-        switch settings.launchAtLoginState {
-        case .enabled:
-            EmptyView()
-        case .requiresApproval:
-            LabeledContent {
-                Button(settings.text(.openLoginItemsSettings)) {
-                    settings.openLoginItemsSettings()
+    @ViewBuilder private var actionStatus: some View {
+        if isPerformingAction {
+            ProgressView().controlSize(.small)
+        } else if let completedAction {
+            Label(settings.text(.operationComplete), systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+                .font(.system(size: 12, weight: .medium))
+                .task(id: completedAction) {
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    if self.completedAction == completedAction { self.completedAction = nil }
                 }
-            } label: {
-                Label(settings.text(.launchAtLoginRequiresApproval), systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.orange)
-            }
-        case .unavailable:
-            VStack(alignment: .leading, spacing: 4) {
-                Label(settings.text(.launchAtLoginUnavailable), systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.orange)
-
-                if let error = settings.launchAtLoginError {
-                    Text(error)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-            }
-        case .disabled:
-            EmptyView()
-        }
-    }
-
-    @ViewBuilder
-    private var shortcutCaptureStatus: some View {
-        if !settings.shortcutRegistrationReady {
-            Label(
-                settings.text(.shortcutRegistrationUnavailable),
-                systemImage: "exclamationmark.triangle.fill"
-            )
-            .font(.system(size: 11))
-            .foregroundStyle(.orange)
         }
     }
 
     private func perform(_ action: @escaping SettingsActions.Action) {
         guard !isPerformingAction else { return }
-        feedback = nil
+        completedAction = nil
         isPerformingAction = true
-
+        let sourcePane = selectedPane
         Task { @MainActor in
             defer { isPerformingAction = false }
             do {
-                if try await action() {
-                    feedback = .success(settings.text(.operationComplete))
-                }
+                if try await action(), selectedPane == sourcePane { completedAction = UUID() }
             } catch {
-                feedback = .failure(error.localizedDescription)
+                actionError = error.localizedDescription
             }
         }
     }
 
-    private var appVersion: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        return [version, build.map { "(\($0))" }]
-            .compactMap { $0 }
-            .joined(separator: " ")
-    }
-}
-
-private extension SettingsView {
-    enum Pane: String, CaseIterable, Identifiable {
-        case general
-        case shortcuts
-        case layout
-        case about
+    private enum Pane: String, CaseIterable, Identifiable {
+        case general, shortcuts, layout, about
 
         var id: String { rawValue }
 
@@ -443,30 +432,22 @@ private extension SettingsView {
             }
         }
 
-        var systemImage: String {
+        var symbol: String {
             switch self {
-            case .general: return "gearshape"
-            case .shortcuts: return "keyboard"
-            case .layout: return "square.grid.3x3"
-            case .about: return "info.circle"
+            case .general: return "gearshape.fill"
+            case .shortcuts: return "keyboard.fill"
+            case .layout: return "square.grid.3x3.fill"
+            case .about: return "info.circle.fill"
             }
         }
-    }
 
-    struct ActionFeedback {
-        let message: String
-        let isError: Bool
-
-        var systemImage: String {
-            isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
-        }
-
-        static func success(_ message: String) -> ActionFeedback {
-            ActionFeedback(message: message, isError: false)
-        }
-
-        static func failure(_ message: String) -> ActionFeedback {
-            ActionFeedback(message: message, isError: true)
+        var tint: Color {
+            switch self {
+            case .general: return .blue
+            case .shortcuts: return .purple
+            case .layout: return .orange
+            case .about: return .teal
+            }
         }
     }
 }

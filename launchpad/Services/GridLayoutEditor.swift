@@ -10,6 +10,49 @@
 import Foundation
 
 struct GridLayoutEditor {
+    /// Close gaps only in the affected page or folder. A partial page is a
+    /// user-defined boundary, so never borrow icons from the following page.
+    static func removing(_ ids: Set<String>, from pages: [Page]) -> (pages: [Page], changedFolders: Set<UUID>) {
+        guard !ids.isEmpty else { return (pages, []) }
+        var changed = Set<UUID>()
+        var result = pages.compactMap { page -> Page? in
+            let items = page.items.compactMap { item -> GridItem? in
+                switch item {
+                case .app(let app):
+                    return ids.contains(app.id) ? nil : item
+                case .folder(var folder):
+                    let count = folder.children.count
+                    folder.children.removeAll { ids.contains($0.id) }
+                    guard folder.children.count != count else { return item }
+                    changed.insert(folder.id)
+                    return folder.children.isEmpty ? nil : .folder(folder)
+                }
+            }
+            return items.isEmpty ? nil : Page(id: page.id, items: items)
+        }
+        if result.isEmpty { result = [Page(id: pages.first?.id ?? UUID())] }
+        return (result, changed)
+    }
+
+    static func canAppendDragPage(to pages: [Page], moving id: String) -> Bool {
+        guard let last = pages.last, !last.items.isEmpty else { return false }
+        return last.count > 1 || last.items.first?.id != id
+    }
+
+    static func reorderedChildren(_ children: [AppItem], moving id: String, to index: Int) -> [AppItem]? {
+        guard children.indices.contains(index), let source = children.firstIndex(where: { $0.id == id }) else {
+            return nil
+        }
+        var result = children
+        if result[index].isHidden {
+            result.swapAt(source, index)
+            return result
+        }
+        let moving = result.remove(at: source)
+        result.insert(moving, at: index)
+        return result
+    }
+
     struct MergeResult {
         let pages: [Page]
         let folderId: UUID
@@ -24,16 +67,28 @@ struct GridLayoutEditor {
     static func reordered(
         pages: [Page],
         droppedId: String,
-        targetId: String
+        targetId: String,
+        capacity: Int = 35
     ) -> [Page]? {
         guard let source = locate(droppedId, in: pages),
               let target = locate(targetId, in: pages),
               source != target else { return nil }
 
         var result = pages
+        if pages[target.page].items[target.slot].isVacant {
+            result[target.page].items[target.slot] = pages[source.page].items[source.slot]
+            result[source.page].items[source.slot] = pages[target.page].items[target.slot]
+            return result
+        }
         let moving = result[source.page].items.remove(at: source.slot)
         let targetSlot = min(target.slot, result[target.page].items.count)
         result[target.page].items.insert(moving, at: targetSlot)
+        // On a full page, exchange the trailing item with the vacancy.
+        // No sixth row, hidden icon, or reshuffle of unrelated pages.
+        if source.page != target.page, result[target.page].items.count > max(1, capacity) {
+            let displaced = result[target.page].items.removeLast()
+            result[source.page].items.insert(displaced, at: source.slot)
+        }
         return result
     }
 
@@ -60,9 +115,10 @@ struct GridLayoutEditor {
         pages: [Page],
         droppedId: String,
         targetId: String,
-        folderName: String
+        folderName: String,
+        insertionIndex: Int? = nil
     ) -> MergeResult? {
-        guard let source = locate(droppedId, in: pages),
+        guard droppedId != targetId, let source = locate(droppedId, in: pages),
               locate(targetId, in: pages) != nil,
               case .app(let movedApp) = pages[source.page].items[source.slot] else {
             return nil
@@ -83,7 +139,9 @@ struct GridLayoutEditor {
                   !folder.children.contains(where: { $0.id == movedApp.id }) else {
                 return nil
             }
-            folder.children.append(movedApp)
+            let index = insertionIndex ?? folder.children.count
+            guard (0...folder.children.count).contains(index) else { return nil }
+            folder.children.insert(movedApp, at: index)
             result[adjustedTarget.page].items[adjustedTarget.slot] = .folder(folder)
             return MergeResult(pages: result, folderId: folder.id)
         }

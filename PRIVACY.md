@@ -1,76 +1,44 @@
 # LaunchSpace Privacy Policy
 
-[简体中文](PRIVACY.zh-CN.md) | **English**
+[简体中文](PRIVACY.zh-CN.md) · **English**
 
-**Effective date: July 19, 2026**
+Effective December 19, 2026
 
-LaunchSpace is a macOS application launcher developed as an independent project. This Privacy Policy explains how LaunchSpace handles information when you use the app.
+This policy explains how [skyzizhu](https://github.com/skyzizhu), the developer of LaunchSpace, handles information through this macOS app launcher.
 
-## Summary
+**LaunchSpace processes your app catalog, searches, layout, usage summaries and input events on your Mac.** No account is required. The app does not send this information to the developer or third parties, sell or rent it, or use it for advertising, cross-app tracking or device fingerprinting. It includes no third-party advertising, analytics or crash-reporting SDKs.
 
-LaunchSpace is designed to work locally on your Mac. It does not require an account, include advertising or analytics SDKs, or transmit your personal information, application catalog, layout, searches, keyboard input, or trackpad input to the developer or third parties.
+## App discovery, search and recommendations
 
-## Information Processed on Your Mac
+- **Finding apps.** LaunchSpace scans accessible application folders on your Mac and mounted volumes and monitors those folders for changes. It reads names, aliases, bundle identifiers, paths, icons and available dates added or created to display, search and arrange apps. It caches icons in memory, matches queries locally and does not save a search history.
+- **Restoring your layout.** LaunchSpace saves app entries, page order, icon positions, folders and their names, hidden items and pins to restore your arrangement.
+- **Showing new and frequent apps.** While running, even with the panel hidden, LaunchSpace receives app launch notifications from macOS. This means recognized apps opened from Finder, the Dock or other sources may count toward recommendations. LaunchSpace also counts successful opens from the launcher. It stores a usage score, most recent launch time and discovery time locally by app identifier. It does not keep a list of every launch or read documents or conversations inside other apps.
 
-To provide its features, LaunchSpace processes the following information locally:
+## Shortcuts, gestures and login
 
-- **Installed application information:** application names, bundle identifiers, bundle locations, localized metadata, and application icons from system and user Applications folders.
-- **Launcher layout:** page order, item positions, folders, hidden applications, aliases, and the last selected page.
-- **Preferences:** theme, language, global shortcut, trackpad gesture, launch-at-login preference, and menu bar icon preference.
-- **Desktop wallpaper:** when macOS permits access, LaunchSpace reads the current desktop wallpaper file to create the blurred launcher background. If access is unavailable, the app uses a bundled fallback image.
-- **Keyboard and trackpad events:** when the related features are enabled, LaunchSpace examines only the input needed to recognize the configured global shortcut or launcher gesture. This input is processed in memory and is not recorded or transmitted.
+- LaunchSpace registers a global keyboard shortcut with macOS and saves your chosen key combination. It does not log what you type in other apps. While the panel is visible, it detects outside clicks, scrolling and similar events to dismiss the panel. It uses information about the active app to manage focus.
+- The current version selects a thumb-and-three-finger pinch by default. When global gestures are active, LaunchSpace uses an undocumented macOS multitouch interface to process contact counts, positions and movement in memory, including when other apps are in front. It uses these signals to recognize pinch and spread gestures. It checks for connected trackpads and conflicting system gestures and does not save raw touch records. To stop gesture monitoring, choose **Settings → Shortcuts & Gestures → Trackpad Gesture → Off**.
+- LaunchSpace registers as a login item only with your approval. You can turn this off in the app or in macOS System Settings.
 
-This local processing is necessary to display installed apps, launch them, preserve your organization, and respond to the controls you configure.
+## Wallpapers and file operations
 
-## Local Storage
+Built-in backgrounds use images included with the app. If you select your desktop wallpaper, LaunchSpace reads the wallpaper file provided by macOS and processes the image in memory. It does not capture your screen. If you grant access through the system file picker, LaunchSpace stores the wallpaper path and a read-only bookmark locally for future access. Selecting a custom image saves a resized local copy. Choosing another custom image replaces that copy. Switching to another background mode does not automatically delete the saved copy or bookmarks.
 
-LaunchSpace stores its layout as a Codable JSON file at:
+LaunchSpace asks macOS to open the app you select. Hiding an icon leaves the application file in place. LaunchSpace asks macOS to move an app to the Trash only after you confirm. If additional read and write access is needed, the system file picker asks you to select that app. LaunchSpace does not retain write permission for this operation.
 
-```text
-~/Library/Application Support/LaunchSpace/layout.json
-```
+## Retention and deletion
 
-App preferences are stored locally using macOS `UserDefaults`. Cached application icons and background images may also be held locally to improve performance. LaunchSpace does not synchronize this data to a developer-operated server.
+LaunchSpace stores the layout and custom image in its sandbox’s Application Support directory as `LaunchSpace/layout.json` and `LaunchSpace/Background.png`. Local preferences store settings, usage scores, most recent launch times, discovery times and wallpaper bookmarks. macOS may retain local diagnostic logs, such as information about failed launches or file operations.
 
-## Permissions and System Features
+- Opening a new app clears its new-app marker. Unopened markers expire after seven days when recommendations refresh. Usage scores decay over time. Refreshes remove very low scores and entries no longer retained in the layout.
+- **Settings → Layout → Restore Default Layout** rebuilds the arrangement. It does not clear all preferences or usage summaries.
+- LaunchSpace can continue running when its panel is hidden. Quit the app to stop receiving app launch notifications and gesture events. The current version has no separate switch for frequent-app statistics.
+- To clear all local app data, quit LaunchSpace and remove its app container and associated preferences. The sandbox container is normally at `~/Library/Containers/com.iashes.launchpad/`. Finder may display it as LaunchSpace. Verify the directory first. Removing it erases the layout, settings, usage summaries, wallpaper bookmarks and custom image copy. Deleting the app alone may leave these files in place.
 
-Depending on the features you enable, LaunchSpace may use or request access to:
+## External services and contact
 
-- **Accessibility:** to recognize and intercept the global shortcut you select while other apps are active.
-- **Input Monitoring:** macOS may require this for global keyboard input handling.
-- **Login Items:** to launch LaunchSpace when you sign in, if enabled.
-- **Installed application folders:** to discover local `.app` bundles and their metadata.
-- **Desktop wallpaper:** to render the blurred background when the sandbox and macOS permissions allow it.
-- **Trackpad input:** to recognize an optional global pinch gesture. This feature uses a macOS interface that is not publicly documented and may need adjustment after system updates.
+The developer has no server-side user database to search or erase. Apple system services and the apps you open have their own privacy policies. When you visit this policy or submit a GitHub issue, GitHub handles your visit and the information you choose to submit under its [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
-You can change permissions at any time in System Settings and disable optional features in LaunchSpace Settings.
+For privacy questions, deletion requests or help clearing local data, contact the developer through [LaunchSpace GitHub Issues](https://github.com/skyzizhu/launchpad/issues). **Issues are public. Please omit personal details, app lists, complete file paths, wallpapers and unredacted logs.**
 
-## App Launching and File Operations
-
-When you open an application, LaunchSpace asks macOS to launch the selected local app. When you explicitly confirm moving an application to the Trash, the operation is performed locally by macOS. LaunchSpace does not silently uninstall applications or send information about these actions to the developer.
-
-## Data Collection, Sharing, and Tracking
-
-LaunchSpace does not operate a user-data server and does not sell, rent, share, or use your information for advertising or tracking. The app does not contain third-party advertising, analytics, crash-reporting, or tracking SDKs.
-
-Apple and macOS may independently process information when you use system services such as the Mac App Store, Login Items, Accessibility, or application launching. That processing is governed by Apple's own terms and privacy policy.
-
-## Data Retention and Deletion
-
-Local data remains on your Mac until you reset it, remove it, or macOS removes it. To reset the launcher layout, delete `layout.json` from the path above. To remove all LaunchSpace data, uninstall the app and delete its LaunchSpace Application Support folder and preferences. Permission grants can be revoked in System Settings.
-
-## Children's Privacy
-
-LaunchSpace does not knowingly collect personal information from children or any other users because it does not transmit personal information to the developer.
-
-## Security
-
-LaunchSpace minimizes data exposure by processing launcher data locally. No method of software storage is completely risk-free, so you should continue to use macOS security features and keep your system up to date.
-
-## Changes to This Policy
-
-This policy may be updated when LaunchSpace features or legal requirements change. Updates will be published in this repository with a revised effective date.
-
-## Contact
-
-For privacy questions or requests, open an issue in the [LaunchSpace GitHub repository](https://github.com/skyzizhu/launchpad/issues).
+If these practices change, the developer will publish an updated policy here with a new effective date.

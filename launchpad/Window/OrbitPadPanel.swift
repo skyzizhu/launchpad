@@ -1,206 +1,143 @@
-//
-//  OrbitPadPanel.swift
-//  OrbitPad
-//
-//  The full-screen borderless panel that hosts the SwiftUI layer. Owns the
-//  blurred screenshot background and the show/hide animation.
-//
-
 import AppKit
 import SwiftUI
 
+/// A single borderless window. Everything outside its frame belongs to macOS.
 final class OrbitPadPanel: NSPanel {
-    private let backgroundView: BlurredBackgroundView
-    private(set) var isOpenAnimating = false
+    // Scale only this compositing layer. The glass, hit targets and AppKit
+    // text fields keep their final layout for the entire transition.
+    private let stage = NSView(frame: .zero)
+    private static let cornerRadius = LauncherLayout.panelCornerRadius
     private(set) var isClosing = false
-    private var animationToken: Int = 0
-    static let launchpadShowDuration: TimeInterval = LaunchpadAnimation.openDuration
-    static let launchpadHideDuration: TimeInterval = LaunchpadAnimation.closeDuration
+    private(set) var hadTextFocusOnMouseDown = false
+    private var animationToken = 0
 
-    init() {
-        self.backgroundView = BlurredBackgroundView()
-        let frame = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        super.init(
-            contentRect: frame,
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-
+    init(content: NSView, backdrop: LauncherAppearance? = nil) {
+        // Set this at creation so AppKit installs nonactivating keyboard focus.
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        becomesKeyOnlyIfNeeded = false
         isOpaque = false
         backgroundColor = .clear
-        ignoresMouseEvents = false
         acceptsMouseMovedEvents = true
-        hasShadow = false
+        // A native shadow follows the rounded alpha mask without increasing the hit area.
+        hasShadow = true
+        alphaValue = 0
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        isMovableByWindowBackground = false
+        isMovable = false
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         animationBehavior = .none
-        titleVisibility = .hidden
-        titlebarAppearsTransparent = true
-        becomesKeyOnlyIfNeeded = false
 
-        backgroundView.autoresizingMask = [.width, .height]
+        // Keep the selected material stationary while the icon grid animates.
+        let shell = NSView(frame: .zero)
+        shell.wantsLayer = true
+        shell.layer?.cornerRadius = Self.cornerRadius
+        shell.layer?.cornerCurve = .continuous
+        shell.layer?.masksToBounds = true
+        let background = NSHostingView(rootView: LauncherBackdrop(
+            appearance: backdrop ?? LauncherAppearance(), radius: Self.cornerRadius
+        ))
+        background.sizingOptions = []
+        background.frame = shell.bounds
+        background.autoresizingMask = [.width, .height]
+        shell.addSubview(background)
 
-        // The background view fills the panel; SwiftUI sits on top of it.
-        contentView = backgroundView
+        content.autoresizingMask = [.width, .height]
+        stage.autoresizingMask = [.width, .height]
+        stage.wantsLayer = true
+        stage.addSubview(content)
+        shell.addSubview(stage)
+        contentView = shell
     }
 
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
+    override var canBecomeMain: Bool { false }
 
-    /// Show the panel on `screen` with the classic Launchpad reveal animation.
-    func present(
-        on screen: NSScreen,
-        content: NSView,
-        alongsideAnimation: (() -> Void)? = nil,
-        stabilizeBeforeAnimating: Bool = false
-    ) {
-        animationToken += 1
-        let token = animationToken
-        isOpenAnimating = true
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown {
+            // AppKit can end editing before SwiftUI recognizes the tap on mouse-up.
+            hadTextFocusOnMouseDown = firstResponder is NSTextView || firstResponder is NSTextField
+        }
+        super.sendEvent(event)
+    }
+
+    func containsContentPoint(_ point: NSPoint) -> Bool {
+        guard let contentView, contentView.bounds.contains(point) else { return false }
+        let radius = Self.cornerRadius
+        let bounds = contentView.bounds
+        if bounds.insetBy(dx: radius, dy: 0).contains(point) ||
+            bounds.insetBy(dx: 0, dy: radius).contains(point) { return true }
+        return CGPath(roundedRect: contentView.bounds, cornerWidth: radius, cornerHeight: radius,
+                      transform: nil).contains(point)
+    }
+
+    func resize(to frame: CGRect) {
+        guard self.frame != frame else { return }
+        setFrame(frame, display: false)
+        invalidateShadow()
+    }
+
+    func present(completion: (() -> Void)? = nil) {
+        let reversing = isClosing
         isClosing = false
-        backgroundView.removeVisualAnimations()
-        content.layer?.removeAllAnimations()
-        contentView?.layer?.removeAllAnimations()
-
-        let full = screen.frame
-
-        level = .floating
-        setFrame(full, display: true)
-        backgroundView.fillFullscreen(size: full.size)
-        backgroundView.needsLayout = true
-        backgroundView.layoutSubtreeIfNeeded()
-        backgroundView.captureBackground(screen: screen, visibleFrameInScreen: full)
-        backgroundView.setBottomFadeHeight(0)
-        backgroundView.setDockCutout(.zero)
-        backgroundView.setVeilAlpha(LaunchpadBackdrop.baseVeilAlpha)
-
-        backgroundView.fillFullscreen(size: full.size)
-        backgroundView.hostSwiftUI(content)
-        backgroundView.resetSwiftContentLayout()
-        content.layoutSubtreeIfNeeded()
-        backgroundView.layoutSubtreeIfNeeded()
-
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        alphaValue = 1
-        backgroundView.backdropAlpha = 0
-        backgroundView.contentAlpha = 0
-        backgroundView.contentScale = reduceMotion
-            ? LaunchpadAnimation.windowContentPresentedScale
-            : LaunchpadAnimation.windowContentHiddenScale
-        backgroundView.setContentRasterized(!reduceMotion)
+        hadTextFocusOnMouseDown = false
+        ignoresMouseEvents = false
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         makeKeyAndOrderFront(nil)
-        makeFirstResponder(backgroundView)
-        backgroundView.resetSwiftContentLayout()
-        content.layoutSubtreeIfNeeded()
-        backgroundView.layoutSubtreeIfNeeded()
+        makeFirstResponder(nil)
+        animate(showing: true, reversing: reversing, completion: completion)
+    }
 
-        let startAnimation = { [weak self] in
-            guard let self, self.animationToken == token else { return }
-            self.backgroundView.resetSwiftContentLayout()
-            content.layoutSubtreeIfNeeded()
-            self.backgroundView.layoutSubtreeIfNeeded()
-
-            self.animateMenuBarCover(showing: true, reduceMotion: reduceMotion, alongsideAnimation: alongsideAnimation)
-            self.backgroundView.animateLaunchpadPresentation(
-                showing: true,
-                duration: reduceMotion ? LaunchpadAnimation.reducedMotionDuration : Self.launchpadShowDuration,
-                timingFunction: LaunchpadAnimation.coreTimingFunction,
-                reduceMotion: reduceMotion
-            ) { [weak self] in
-                guard let self, self.animationToken == token else { return }
-                self.backgroundView.setContentRasterized(false)
-                self.isOpenAnimating = false
-                self.isClosing = false
-            }
-        }
-
-        if stabilizeBeforeAnimating {
-            stabilizeHostedContent(content, token: token) { [weak self] in
-                guard let self, self.animationToken == token else { return }
-                startAnimation()
-            }
-        } else {
-            startAnimation()
+    func dismiss(completion: @escaping () -> Void) {
+        isClosing = true
+        ignoresMouseEvents = true
+        animate(showing: false) { [weak self] in
+            self?.orderOut(nil)
+            self?.stage.layer?.removeAnimation(forKey: "launcherZoom")
+            self?.isClosing = false
+            completion()
         }
     }
 
-    private func stabilizeHostedContent(
-        _ content: NSView,
-        token: Int,
-        completion: @escaping () -> Void
-    ) {
-        backgroundView.resetSwiftContentLayout()
-        content.layoutSubtreeIfNeeded()
-        backgroundView.layoutSubtreeIfNeeded()
-
-        DispatchQueue.main.async { [weak self, weak content] in
-            guard let self, let content, self.animationToken == token else { return }
-            self.backgroundView.resetSwiftContentLayout()
-            content.layoutSubtreeIfNeeded()
-            self.backgroundView.layoutSubtreeIfNeeded()
-
-            DispatchQueue.main.async { [weak self, weak content] in
-                guard let self, let content, self.animationToken == token else { return }
-                self.backgroundView.resetSwiftContentLayout()
-                content.layoutSubtreeIfNeeded()
-                self.backgroundView.layoutSubtreeIfNeeded()
-                completion()
-            }
-        }
-    }
-
-    /// Hide with reverse animation; calls completion after the fade.
-    func dismiss(
-        alongsideAnimation: (() -> Void)? = nil,
-        completion: (() -> Void)? = nil
-    ) {
+    private func animate(showing: Bool, reversing: Bool = false, completion: (() -> Void)? = nil) {
         animationToken += 1
         let token = animationToken
-        isOpenAnimating = true
-        isClosing = true
-        backgroundView.removeVisualAnimations()
-        contentView?.layer?.removeAllAnimations()
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        backgroundView.setContentRasterized(!reduceMotion)
-        animateMenuBarCover(showing: false, reduceMotion: reduceMotion, alongsideAnimation: alongsideAnimation)
-        backgroundView.animateLaunchpadPresentation(
-            showing: false,
-            duration: reduceMotion ? LaunchpadAnimation.reducedMotionDuration : Self.launchpadHideDuration,
-            timingFunction: LaunchpadAnimation.coreTimingFunction,
-            reduceMotion: reduceMotion
-        ) { [weak self] in
-            guard let self, self.animationToken == token else { return }
-            self.backgroundView.setContentRasterized(false)
-            self.isOpenAnimating = false
-            self.isClosing = false
-            self.alphaValue = 0
-            self.backgroundView.backdropAlpha = 0
-            self.setFrame(self.screen?.frame ?? self.frame, display: false)
-            self.orderOut(nil)
+        let reduced = LaunchpadAnimation.reduceMotion
+        let duration = LaunchpadAnimation.presentationDuration(showing: showing, reduceMotion: reduced)
+        let animation = LaunchpadAnimation.presentationAnimation(duration: duration, reduceMotion: reduced)
+        if !reduced, let layer = stage.layer {
+            let start = showing && !reversing ? LaunchpadAnimation.hiddenScale :
+                (layer.presentation()?.transform.m11 ?? (showing ? LaunchpadAnimation.hiddenScale : 1))
+            let finish: CGFloat = showing ? 1 : LaunchpadAnimation.hiddenScale
+            let zoom = CABasicAnimation(keyPath: "transform")
+            zoom.fromValue = Self.centeredTransform(scale: start, layer: layer)
+            zoom.toValue = Self.centeredTransform(scale: finish, layer: layer)
+            zoom.duration = duration
+            zoom.timingFunction = LaunchpadAnimation.presentationTiming
+            zoom.isRemovedOnCompletion = showing
+            zoom.fillMode = .both
+            layer.add(zoom, forKey: "launcherZoom")
+        } else {
+            stage.layer?.removeAnimation(forKey: "launcherZoom")
+        }
+
+        // Window opacity includes the glass rim and the system shadow. A
+        // superseded hide must never order out a newly presented launcher.
+        NSAnimationContext.animate(animation) {
+            self.animator().alphaValue = showing ? 1 : 0
+        } completion: { [weak self] in
+            guard self?.animationToken == token else { return }
             completion?()
         }
     }
 
-    /// Reposition and recapture the background on screen change.
-    func move(to screen: NSScreen, content: NSView) {
-        present(on: screen, content: content)
-    }
-
-    private func animateMenuBarCover(
-        showing: Bool,
-        reduceMotion: Bool,
-        alongsideAnimation: (() -> Void)?
-    ) {
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = reduceMotion
-                ? LaunchpadAnimation.reducedMotionDuration
-                : (showing ? Self.launchpadShowDuration : Self.launchpadHideDuration)
-            ctx.timingFunction = LaunchpadAnimation.coreTimingFunction
-            alongsideAnimation?()
-        }
+    static func centeredTransform(scale: CGFloat, layer: CALayer) -> CATransform3D {
+        // AppKit owns the anchor point and may use a flipped layer.
+        let dx = (0.5 - layer.anchorPoint.x) * layer.bounds.width
+        let dy = (0.5 - layer.anchorPoint.y) * layer.bounds.height
+        return CATransform3DMakeAffineTransform(CGAffineTransform(
+            a: scale, b: 0, c: 0, d: scale, tx: dx * (1 - scale), ty: dy * (1 - scale)
+        ))
     }
 }

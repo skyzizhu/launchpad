@@ -8,8 +8,8 @@
 
 import AppKit
 import Combine
+import OSLog
 import SwiftUI
-import UniformTypeIdentifiers
 
 // NOTE: This type is instantiated manually in main.swift (we removed the
 // storyboard, so `@main`/NSApplicationMain would not wire up the delegate on
@@ -22,79 +22,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private lazy var viewModel = OrbitPadViewModel()
     private lazy var settings = AppSettings()
-    private lazy var panel = OrbitPadPanel()
+    private lazy var panel: OrbitPadPanel = {
+        let host = NSHostingView(
+            rootView: OrbitPadRootView(viewModel: viewModel) { [weak self] in
+                self?.dismissPanel { [weak self] in
+                    self?.showSettingsWindow()
+                }
+            }
+            .environmentObject(settings)
+        )
+        host.sizingOptions = []
+        return OrbitPadPanel(content: host, backdrop: settings.launcherAppearance)
+    }()
+    private let dismissalMonitor = PanelDismissalMonitor()
     private let appDirectoryMonitor = ApplicationDirectoryMonitor()
-    private var hostView: NSView?
     private var statusItem: NSStatusItem?
+    private var lastDismissalTime: TimeInterval = -.infinity
+    private var iconSizeCancellable: AnyCancellable?
     private var settingsWindow: NSWindow?
     private var localKeyMonitor: Any?
     private var flagsMonitor: Any?
-    private var menuBarCoverWindow: NSWindow?
-    private var menuBarOverlayAlpha = LaunchpadBackdrop.baseVeilAlpha
-    private var statusMenuWindow: NSWindow?
-    private var statusMenuMonitor: Any?
     private var bootstrapTask: Task<Void, Never>?
     private var isBootstrapped = false
     private var pendingPresentAfterBootstrap = false
-    private var hasPresentedPanel = false
     private var settingsCancellable: AnyCancellable?
     private var statusItemVisibilityCancellable: AnyCancellable?
+    private var workspaceLaunchObserver: NSObjectProtocol?
     private var workspaceActivationObserver: NSObjectProtocol?
     private var settingsRefreshScheduled = false
-    private let menuBarCoverOverlap: CGFloat = 8
-    private var lastExternalApplication = NSWorkspace.shared.frontmostApplication
-    private var applicationToRestoreAfterPanel: NSRunningApplication?
+    private var lastExternalApplication = NSWorkspace.shared.menuBarOwningApplication
+        ?? NSWorkspace.shared.frontmostApplication
+    private var pendingMenuBarOwner: NSRunningApplication?
+    private var panelMenuOwner: NSRunningApplication?
+    private var dockReturnOwner: NSRunningApplication? {
+        didSet {
+            dockReturnExpiry?.cancel()
+            dockReturnExpiry = nil
+        }
+    }
+    private var dockReturnExpiry: Task<Void, Never>?
     private var shouldAutomaticallyPresentOnLaunch = true
 
     private lazy var settingsActions = SettingsActions(
+        openLauncher: { [weak self] in self?.presentPanel() },
         refreshApplications: { [weak self] in
             guard let self else { return false }
-            await self.viewModel.refreshCatalog(force: true)
+            await self.viewModel.refreshCatalog()
             return true
         },
         resetLayout: { [weak self] in
             guard let self else { return false }
             try await self.viewModel.resetToDefaultLayout()
             return true
-        },
-        revealLayoutFile: { [weak self] in
-            guard let self else { return false }
-            let url = await self.viewModel.layoutFileURL()
-            let target = FileManager.default.fileExists(atPath: url.path)
-                ? url
-                : url.deletingLastPathComponent()
-            NSWorkspace.shared.activateFileViewerSelecting([target])
-            return true
-        },
-        exportLayout: { [weak self] in
-            try await self?.exportLayoutFromSettings() ?? false
-        },
-        importLayout: { [weak self] in
-            try await self?.importLayoutFromSettings() ?? false
         }
     )
 
-    /// Diagnostic logger: writes to ~/Library/Logs/LaunchSpace.log AND stderr, so
-    /// output is visible whether launched via Xcode, `open`, or the binary.
-    private func log(_ message: String) {
-        let line = "[\(Date())] \(message)\n"
-        if let data = line.data(using: .utf8) {
-            FileHandle.standardError.write(data)
-        }
-        let dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("LaunchSpace.log", isDirectory: false)
-        if FileManager.default.fileExists(atPath: url.path) {
-            if let handle = try? FileHandle(forWritingTo: url) {
-                _ = try? handle.seekToEnd()
-                try? handle.write(contentsOf: line.data(using: .utf8) ?? Data())
-                try? handle.close()
-            }
-        } else {
-            try? (line.data(using: .utf8) ?? Data()).write(to: url)
-        }
-    }
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "LaunchSpace", category: "Application")
 
     // MARK: - Launch
 
@@ -103,8 +86,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shouldAutomaticallyPresentOnLaunch = false
             return
         }
-        log("🟢 applicationDidFinishLaunching")
+        logger.debug("Application launched")
         NSApp.appearance = settings.theme.appearance
+        settings.launcherAppearance.refresh(on: NSScreen.main)
         UserDefaults.standard.removeObject(forKey: "OrbitPad.demoDockEnabled")
         installMainMenu()
         updateStatusItemVisibility(settings.showMenuBarIcon)
@@ -115,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installApplicationDirectoryMonitor()
 
         HotkeyService.shared.onDiagnostic = { [weak self] message in
-            self?.log("⌨️ \(message)")
+            self?.logger.debug("Hotkey: \(message)")
         }
         HotkeyService.shared.onToggle = { [weak self] in self?.togglePanel() }
         HotkeyService.shared.start(initial: settings.activeHotkey)
@@ -128,7 +112,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 presentPanel()
             case .hide:
                 pendingPresentAfterBootstrap = false
-                guard panel.isVisible || panel.isOpenAnimating else { return }
                 dismissPanel()
             }
         }
@@ -137,7 +120,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         TrackpadGestureService.shared.start(preset: settings.effectiveTrackpadGesture)
         settings.updateTrackpadServiceStatus(TrackpadGestureService.shared.currentStatus())
-        prepareHostView(for: NSScreen.main ?? panel.screen)
 
         // Background scan starts immediately. The first presentation waits for
         // this to finish so the opening animation does not fight page creation.
@@ -169,37 +151,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shouldAutomaticallyPresentOnLaunch = false
         switch route.host?.lowercased() {
         case "settings":
-            showSettingsWindow()
+            if route.path != "/activate" { showSettingsWindow() }
         case "open":
-            presentPanel()
+            if route.path != "/activate" { presentPanel() }
         default:
             break
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        dismissalMonitor.stop()
         bootstrapTask?.cancel()
-        hideMenuBarCover()
         HotkeyService.shared.stop()
         TrackpadGestureService.shared.stop()
         if let monitor = localKeyMonitor { NSEvent.removeMonitor(monitor) }
         if let monitor = flagsMonitor { NSEvent.removeMonitor(monitor) }
-        if let monitor = statusMenuMonitor { NSEvent.removeMonitor(monitor) }
         settingsCancellable?.cancel()
         statusItemVisibilityCancellable?.cancel()
+        iconSizeCancellable?.cancel()
+        if let workspaceLaunchObserver { NSWorkspace.shared.notificationCenter.removeObserver(workspaceLaunchObserver) }
         if let workspaceActivationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(workspaceActivationObserver)
         }
         appDirectoryMonitor.stop()
+        LayoutRepository.shared.flush()
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        if panel.isVisible {
-            dismissPanel(restorePreviousApplicationFocus: false)
+        // Returning the menu bar after a Dock launch is an expected deactivation.
+        if let expected = pendingMenuBarOwner {
+            // Workspace and AppKit notifications can arrive in either order.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, pendingMenuBarOwner === expected, expected.ownsMenuBar else { return }
+                finishMenuBarHandoff(owner: expected)
+            }
+            return
+        }
+        // Do not steal focus back if the user moved on during the initial scan.
+        shouldAutomaticallyPresentOnLaunch = false
+        pendingPresentAfterBootstrap = false
+        if panel.isVisible, panel.attachedSheet == nil {
+            dismissPanel()
         }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        // Dock activation can arrive on either side of the reopen Apple event.
+        if dockReturnOwner != nil {
+            returnDockActivationIfNeeded()
+            return
+        }
+        if isBootstrapped && (panel.isClosing || panel.isVisible) { return }
         settings.refreshGlobalShortcutRegistration()
         settings.refreshSystemTrackpadGestureConflict()
         settings.refreshTrackpadServiceIfNeeded()
@@ -216,10 +218,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return testBundlePath.contains("launchpadTests.xctest")
     }
 
-    // Treat the Dock tile as the same toggle entry point as the global shortcut.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        togglePanel()
-        return true
+        guard panel.attachedSheet == nil else { return false }
+        shouldAutomaticallyPresentOnLaunch = false
+        let intent = DockReopenIntent.resolve(visible: panel.isVisible, closing: panel.isClosing,
+                                             pending: pendingMenuBarOwner != nil || pendingPresentAfterBootstrap,
+                                             outsidePress: dismissalMonitor.consumeDockPress())
+        switch intent {
+        case .show:
+            DispatchQueue.main.async { [weak self] in self?.presentPanel() }
+        case .hide, .alreadyDismissing:
+            // The external mouse-down may have started the exact same fade.
+            // Never reverse it, and never change app ownership mid-animation.
+            dockReturnOwner = pendingMenuBarOwner ?? panelMenuOwner
+            pendingPresentAfterBootstrap = false
+            if intent == .hide { dismissPanel() }
+            returnDockActivationIfNeeded()
+        }
+        return false
+    }
+
+    private func returnDockActivationIfNeeded() {
+        guard let previous = dockReturnOwner else { return }
+        let current = NSRunningApplication.current
+        let switched = NSWorkspace.shared.menuBarOwningApplication.map {
+            $0.processIdentifier != current.processIdentifier && $0.processIdentifier != previous.processIdentifier
+        } ?? false
+        let action = DockActivationAction.resolve(
+            panelOnScreen: panel.isClosing || panel.isVisible,
+            settingsKey: settingsWindow?.isKeyWindow == true,
+            ownerAvailable: !previous.isHidden && !previous.isTerminated,
+            launcherActive: NSApp.isActive || current.ownsMenuBar,
+            switchedElsewhere: switched
+        )
+        switch action {
+        case .waitForDismissal:
+            return
+        case .cancel:
+            dockReturnOwner = nil
+        case .waitForActivation:
+            // A late didBecomeActive belongs to this click only. A new
+            // presentation or request invalidates the old expiry task.
+            guard dockReturnExpiry == nil else { return }
+            dockReturnExpiry = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(NSEvent.doubleClickInterval)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                self?.dockReturnOwner = nil
+            }
+        case .restore:
+            dockReturnOwner = nil
+            NSApp.yieldActivation(to: previous)
+            if !previous.activate(from: current, options: []) {
+                logger.debug("Previous application declined Dock activation handoff")
+            }
+        }
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
@@ -236,13 +289,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func installMainMenu() {
-        // LaunchSpace behaves as a full-screen launcher rather than a document
-        // app. Keep the regular activation policy for its Dock tile, but do not
-        // publish application or Window menus in the system menu bar.
-        NSApp.windowsMenu = nil
-        NSApp.servicesMenu = nil
-        NSApp.helpMenu = nil
-        NSApp.mainMenu = NSMenu(title: "")
+        let menu = NSMenu()
+        let application = NSMenu()
+        menu.addItem(withTitle: "LaunchSpace", action: nil, keyEquivalent: "").submenu = application
+        application.addItem(withTitle: settings.text(.settings), action: #selector(showSettingsWindow), keyEquivalent: ",").target = self
+        application.addItem(.separator())
+        application.addItem(withTitle: settings.text(.quit), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        NSApp.mainMenu = menu
     }
 
     // MARK: - Status item
@@ -262,7 +315,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button?.setAccessibilityLabel("LaunchSpace")
         button?.target = self
         button?.action = #selector(handleStatusItemClick(_:))
-        button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        // Toggle on the press itself. Mouse-up used to reverse a dismissal
+        // initiated by the menu bar taking focus during the same click.
+        button?.sendAction(on: [.leftMouseDown, .rightMouseUp])
 
         statusItem = item
     }
@@ -273,178 +328,107 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        hideStatusMenu()
         guard let statusItem else { return }
         NSStatusBar.system.removeStatusItem(statusItem)
         self.statusItem = nil
     }
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
-        guard let event = NSApp.currentEvent else {
-            presentPanel()
+        guard let event = NSApp.currentEvent else { togglePanel(); return }
+        if event.type != .rightMouseUp && !event.modifierFlags.contains(.control) {
+            guard PanelDismissalMonitor.shouldToggle(for: event, lastDismissal: lastDismissalTime) else { return }
+            shouldAutomaticallyPresentOnLaunch = false
+            togglePanel()
             return
         }
 
-        if event.type == .rightMouseUp {
-            showStatusMenu(from: sender)
-        } else {
-            hideStatusMenu()
-            presentPanel()
-        }
+        dismissPanel()
+        let menu = NSMenu()
+        menu.addItem(withTitle: settings.text(.openOrbitPad), action: #selector(presentPanel), keyEquivalent: "").target = self
+        menu.addItem(withTitle: settings.text(.settings), action: #selector(showSettingsWindow), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: settings.text(.quit), action: #selector(quitFromStatusMenu(_:)), keyEquivalent: "q").target = self
+        Self.popUpStatusMenu(menu, from: sender, theme: settings.theme)
     }
 
-    private func showStatusMenu(from button: NSStatusBarButton) {
-        if statusMenuWindow?.isVisible == true {
-            hideStatusMenu()
-            return
-        }
-
-        let size = NSSize(width: 184, height: 118)
-        guard let buttonWindow = button.window else { return }
-        let buttonFrame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        let screen = buttonWindow.screen ?? NSScreen.main
-        let screenFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
-        var origin = NSPoint(
-            x: buttonFrame.midX - size.width / 2,
-            y: buttonFrame.minY - size.height - 1
-        )
-        origin.x = min(max(origin.x, screenFrame.minX + 8), screenFrame.maxX - size.width - 8)
-        origin.y = max(origin.y, screenFrame.minY + 8)
-
-        let window = NSPanel(
-            contentRect: NSRect(origin: origin, size: size),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = true
-        window.appearance = settings.theme.appearance
-        window.level = .popUpMenu
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(
-            rootView: StatusMenuView(
-                settings: settings,
-                onOpen: { [weak self] in
-                    self?.hideStatusMenu()
-                    self?.presentPanel()
-                },
-                onSettings: { [weak self] in
-                    self?.hideStatusMenu()
-                    self?.showSettingsWindow()
-                },
-                onQuit: { [weak self] in
-                    self?.hideStatusMenu()
-                    NSApp.terminate(nil)
-                }
-            )
-        )
-
-        statusMenuWindow = window
-        window.orderFrontRegardless()
-        installStatusMenuDismissMonitor()
+    // AppKit automatically adds an icon to menu items using terminate: directly.
+    @objc private func quitFromStatusMenu(_ sender: NSMenuItem) {
+        NSApp.terminate(sender)
     }
 
-    private func hideStatusMenu() {
-        statusMenuWindow?.orderOut(nil)
-        statusMenuWindow = nil
-        if let monitor = statusMenuMonitor {
-            NSEvent.removeMonitor(monitor)
-            statusMenuMonitor = nil
-        }
+    static func popUpStatusMenu(_ menu: NSMenu, from button: NSStatusBarButton, theme: AppSettings.Theme) {
+        guard let window = button.window else { return }
+        let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let anchor = statusMenuAnchor(button: frame, bar: window.frame, visibleTop: window.screen?.visibleFrame.maxY)
+        // The status button can inherit a different appearance from the menu
+        // bar wallpaper. The popup should match the launcher's theme instead.
+        menu.appearance = theme.appearance ?? NSApp.effectiveAppearance
+        button.highlight(true)
+        defer { button.highlight(false) }
+        menu.popUp(positioning: nil, at: anchor, in: nil)
     }
 
-    private func installStatusMenuDismissMonitor() {
-        if let monitor = statusMenuMonitor {
-            NSEvent.removeMonitor(monitor)
-        }
-        statusMenuMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.hideStatusMenu()
-            }
-        }
+    static func statusMenuAnchor(button: NSRect, bar: NSRect, visibleTop: CGFloat?) -> NSPoint {
+        // Screen coordinates increase upwards. With an auto-hidden menu bar,
+        // the visible frame can extend above the bottom of the revealed button.
+        // AppKit places the menu's top padding above the content anchor.
+        let paddingAndGap: CGFloat = 7
+        let bottom = min(button.minY, bar.minY, visibleTop ?? bar.minY)
+        return NSPoint(x: button.minX, y: bottom - paddingAndGap)
     }
 
     @objc private func showSettingsWindow() {
+        dockReturnOwner = nil
+        guard panel.attachedSheet == nil else { return }
+        shouldAutomaticallyPresentOnLaunch = false
+        pendingPresentAfterBootstrap = false
+        dismissPanel()
         settings.refreshLaunchAtLoginStatus()
         settings.refreshSystemTrackpadGestureConflict()
+        settings.refreshTrackpadServiceIfNeeded()
         settings.refreshGlobalShortcutRegistration()
         if let settingsWindow {
             refreshLocalizedChrome()
-            settingsWindow.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            bringSettingsForward(settingsWindow)
             return
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: NSRect(origin: .zero, size: SettingsView.defaultSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        window.title = settings.text(.settingsTitle)
+        window.title = settings.text(.settings)
         window.appearance = settings.theme.appearance
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 760, height: 560)
+        let toolbar = NSToolbar(identifier: "LaunchSpace.Preferences")
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.contentMinSize = SettingsView.minimumSize
+        let host = NSHostingView(rootView: SettingsView(settings: settings, actions: settingsActions))
+        host.sizingOptions = []
+        window.contentView = host
         window.center()
-        window.contentView = NSHostingView(
-            rootView: SettingsView(settings: settings, actions: settingsActions)
-                .environmentObject(settings)
-                .environment(\.layoutDirection, settings.layoutDirection)
-                .environment(\.locale, settings.locale)
-        )
 
         settingsWindow = window
+        bringSettingsForward(window)
+    }
+
+    private func bringSettingsForward(_ window: NSWindow) {
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
-    private func exportLayoutFromSettings() async throws -> Bool {
-        guard let settingsWindow else { return false }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "LaunchSpace Layout.json"
-        panel.canCreateDirectories = true
-
-        guard await beginSheet(panel, for: settingsWindow) == .OK,
-              let destination = panel.url else { return false }
-        try viewModel.exportLayoutData().write(to: destination, options: .atomic)
-        return true
-    }
-
-    private func importLayoutFromSettings() async throws -> Bool {
-        guard let settingsWindow else { return false }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-
-        guard await beginSheet(panel, for: settingsWindow) == .OK,
-              let source = panel.url else { return false }
-        let data = try Data(contentsOf: source)
-        try await viewModel.importLayoutData(data)
-        return true
-    }
-
-    private func beginSheet(
-        _ panel: NSSavePanel,
-        for window: NSWindow
-    ) async -> NSApplication.ModalResponse {
-        await withCheckedContinuation { continuation in
-            panel.beginSheetModal(for: window) { response in
-                continuation.resume(returning: response)
-            }
-        }
     }
 
     // MARK: - Panel
 
     @objc func togglePanel() {
-        if panel.isClosing {
-            presentPanel()
-        } else if panel.isVisible || panel.isOpenAnimating {
+        if pendingMenuBarOwner != nil || (panel.isVisible && !panel.isClosing) {
             dismissPanel()
         } else {
             presentPanel()
@@ -452,210 +436,135 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func presentPanel() {
-        // A click on our own status item is not observed by the global dismiss
-        // monitor, so always retire the context menu before revealing the panel.
-        hideStatusMenu()
+        dockReturnOwner = nil
         guard isBootstrapped else {
             pendingPresentAfterBootstrap = true
             return
         }
-        guard !panel.isVisible || panel.isClosing else { return }
-        log("🔵 presentPanel")
-        let isFirstPresentation = !hasPresentedPanel
-        hasPresentedPanel = true
+        guard pendingMenuBarOwner == nil else { return }
+        guard !panel.isVisible || panel.isClosing else {
+            focusVisiblePanel()
+            return
+        }
+        if let owner = NSWorkspace.shared.menuBarOwningApplication ?? NSWorkspace.shared.frontmostApplication,
+           owner.processIdentifier != NSRunningApplication.current.processIdentifier {
+            lastExternalApplication = owner
+        } else if NSApp.isActive, settingsWindow?.isKeyWindow != true,
+                  let previous = lastExternalApplication,
+                  previous.processIdentifier != NSRunningApplication.current.processIdentifier,
+                  !previous.isTerminated, !previous.isHidden {
+            // A cold launch or Dock click can activate our regular app before
+            // the panel exists. Finish that handoff before taking keyboard focus.
+            pendingMenuBarOwner = previous
+            NSApp.yieldActivation(to: previous)
+            if previous.activate(from: .current, options: []) {
+                // An accepted activation request may still produce no notification.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                    guard let self, pendingMenuBarOwner === previous else { return }
+                    finishMenuBarHandoff(owner: NSWorkspace.shared.menuBarOwningApplication)
+                }
+                return
+            }
+            pendingMenuBarOwner = nil
+        }
+        showLauncherPanel()
+    }
 
+    private func finishMenuBarHandoff(owner: NSRunningApplication?) {
+        guard let expected = pendingMenuBarOwner else { return }
+        pendingMenuBarOwner = nil
+        // Respect an intervening switch to a different application.
+        if let owner, owner.processIdentifier != expected.processIdentifier,
+           owner.processIdentifier != NSRunningApplication.current.processIdentifier { return }
+        showLauncherPanel()
+    }
+
+    private func showLauncherPanel() {
+        // Capture ownership once per presentation. By the time Dock sends
+        // reopen, the menu bar may already belong to LaunchSpace.
+        panelMenuOwner = nil
+        if settingsWindow?.isKeyWindow != true {
+            panelMenuOwner = [NSWorkspace.shared.menuBarOwningApplication, lastExternalApplication]
+                .compactMap { $0 }.first {
+                    $0.processIdentifier != NSRunningApplication.current.processIdentifier &&
+                        !$0.isTerminated && !$0.isHidden
+                }
+        }
         guard let screen = invocationScreen() ?? NSScreen.main ?? panel.screen else {
-            log("🔴 no screen")
+            logger.error("No screen available for launcher")
             return
         }
 
-        viewModel.updateGeometry(for: screen)
+        // Present synchronously, then reconcile even if an installer omitted
+        // directory notifications or finished while the Mac was asleep.
+        viewModel.updateHighlights()
+        Task { await viewModel.refreshForPresentation() }
+        layoutPanel(on: screen)
         IconCache.shared.preloadAsync(
             items: viewModel.pageItems(around: viewModel.currentPage)
         )
-        prepareHostView(for: screen)
-        NotificationCenter.default.post(name: .orbitPadWillPresentPanel, object: nil)
-
-        captureApplicationToRestore()
-        NSApp.activate(ignoringOtherApps: true)
-
-        showMenuBarCover(on: screen)
-        panel.present(
-            on: screen,
-            content: hostView!,
-            alongsideAnimation: { [weak self] in
-                self?.animateMenuBarCover(showing: true)
-            },
-            stabilizeBeforeAnimating: isFirstPresentation
-        )
-
-        log("🔵 panel presented, isVisible=\(panel.isVisible), frame=\(panel.frame)")
-    }
-
-    private func prepareHostView(for screen: NSScreen?) {
-        let size = screen?.frame.size ?? NSScreen.main?.frame.size ?? NSSize(width: 1280, height: 800)
-        if let hostView {
-            hostView.frame = NSRect(origin: .zero, size: size)
-            hostView.needsLayout = true
-            hostView.layoutSubtreeIfNeeded()
-            return
+        panel.present { [weak self] in
+            self?.offerLaunchAtLoginIfNeeded()
         }
-
-        let host = NSHostingView(
-            rootView: OrbitPadRootView(viewModel: viewModel)
-                .environmentObject(settings)
-                .environment(\.layoutDirection, settings.layoutDirection)
-                .environment(\.locale, settings.locale)
-                .preferredColorScheme(settings.colorScheme)
-        )
-        host.frame = NSRect(origin: .zero, size: size)
-        host.autoresizingMask = [.width, .height]
-        host.wantsLayer = true
-        host.needsLayout = true
-        host.layoutSubtreeIfNeeded()
-        hostView = host
-    }
-
-    func dismissPanel(restorePreviousApplicationFocus: Bool = true) {
-        guard panel.isVisible || panel.isOpenAnimating else { return }
-        guard !panel.isClosing else { return }
-        viewModel.closeFolder()
-        NotificationCenter.default.post(name: .orbitPadWillDismissPanel, object: nil)
-        panel.dismiss(
-            alongsideAnimation: { [weak self] in
-                self?.animateMenuBarCover(showing: false)
-            },
-            completion: { [weak self] in
-                guard let self else { return }
-                self.hideMenuBarCover()
-                if restorePreviousApplicationFocus {
-                    self.restorePreviousApplicationFocus()
-                } else {
-                    self.applicationToRestoreAfterPanel = nil
-                }
-            }
-        )
-    }
-
-    private func captureApplicationToRestore() {
-        let ownProcessIdentifier = ProcessInfo.processInfo.processIdentifier
-        if let frontmost = NSWorkspace.shared.frontmostApplication,
-           frontmost.processIdentifier != ownProcessIdentifier {
-            lastExternalApplication = frontmost
-        }
-        applicationToRestoreAfterPanel = lastExternalApplication
-    }
-
-    private func restorePreviousApplicationFocus() {
-        defer { applicationToRestoreAfterPanel = nil }
-        guard settingsWindow?.isVisible != true,
-              let application = applicationToRestoreAfterPanel,
-              !application.isTerminated else { return }
-        application.activate(options: [])
-    }
-
-    private func showMenuBarCover(on screen: NSScreen) {
-        let screenFrame = screen.frame
-        let visibleFrame = screen.visibleFrame
-        let menuBarHeight = screenFrame.maxY - visibleFrame.maxY
-        guard menuBarHeight > 0 else { return }
-
-        // Extend the cover slightly into the main panel. Both windows render
-        // the same full-screen wallpaper slice, so the overlap hides the
-        // window boundary without introducing a visible transition layer.
-        let coverHeight = ceil(menuBarHeight) + menuBarCoverOverlap
-        let frame = NSRect(
-            x: screenFrame.minX,
-            y: screenFrame.maxY - coverHeight,
-            width: screenFrame.width,
-            height: coverHeight
-        )
-
-        let window: NSWindow
-        if let existing = menuBarCoverWindow {
-            window = existing
-            window.setFrame(frame, display: true)
-        } else {
-            window = NSWindow(
-                contentRect: frame,
-                styleMask: .borderless,
-                backing: .buffered,
-                defer: false
-            )
-            window.isOpaque = true
-            window.backgroundColor = .black
-            window.hasShadow = false
-            window.ignoresMouseEvents = false
-            window.level = .statusBar
-            window.collectionBehavior = [
-                .canJoinAllSpaces,
-                .fullScreenAuxiliary,
-                .ignoresCycle
-            ]
-            menuBarCoverWindow = window
-        }
-        // A transparent backing is composited differently from the opaque
-        // main panel on light and dark appearances, which makes the two
-        // wallpaper slices look like separate layers.
-        window.isOpaque = true
-        window.backgroundColor = .black
-
-        let backgroundView: BlurredBackgroundView
-        if let existing = window.contentView as? BlurredBackgroundView {
-            backgroundView = existing
-        } else {
-            backgroundView = BlurredBackgroundView(frame: NSRect(origin: .zero, size: frame.size))
-            backgroundView.autoresizingMask = [.width, .height]
-            window.contentView = backgroundView
-        }
-        backgroundView.onMouseDown = { [weak self] in
+        // Status menu tracking can temporarily take keyboard focus.
+        DispatchQueue.main.async { [weak self] in self?.focusVisiblePanel() }
+        dismissalMonitor.start(panel: panel, statusButton: statusItem?.button) { [weak self] in
             self?.dismissPanel()
         }
-
-        backgroundView.fillFullscreen(size: frame.size)
-        backgroundView.needsLayout = true
-        backgroundView.layoutSubtreeIfNeeded()
-        backgroundView.captureFullscreenAlignedSlice(
-            screen: screen,
-            sliceFrameInScreen: frame
-        )
-        backgroundView.setBottomFadeHeight(0)
-        backgroundView.setDockCutout(.zero)
-        backgroundView.setVeilAlpha(LaunchpadBackdrop.baseVeilAlpha)
-        menuBarOverlayAlpha = LaunchpadBackdrop.baseVeilAlpha
-        backgroundView.fillFullscreen(size: frame.size)
-        window.contentView?.layer?.removeAllAnimations()
-        backgroundView.backdropAlpha = 1
-        backgroundView.contentAlpha = 1
-        window.alphaValue = 1
-        window.orderFrontRegardless()
+        NotificationCenter.default.post(name: .orbitPadWillPresentPanel, object: nil)
+        logger.debug("Presented launcher at \(NSStringFromRect(self.panel.frame))")
     }
 
-    private func animateMenuBarCover(showing: Bool) {
-        guard let window = menuBarCoverWindow else { return }
-        guard let backgroundView = window.contentView as? BlurredBackgroundView else {
-            window.animator().alphaValue = showing ? 1 : 0
-            return
-        }
+    private func focusVisiblePanel() {
+        guard isBootstrapped, panel.isVisible, !panel.isClosing, !panel.isKeyWindow,
+              panel.attachedSheet == nil, NSApp.keyWindow?.parent !== panel, !NSApp.isHidden else { return }
+        panel.makeKey()
+    }
 
-        // Keep the opaque cover's wallpaper fully rendered while hiding. Fading
-        // its child layers would expose the window's black backing for the last
-        // frames of the transition. Animate the whole window instead so the
-        // system menu bar is revealed in lockstep with the main panel.
-        backgroundView.removeVisualAnimations()
-        backgroundView.backdropAlpha = 1
-        backgroundView.contentAlpha = 1
-
-        if showing {
-            window.alphaValue = 1
-        } else {
-            window.animator().alphaValue = 0
+    private func offerLaunchAtLoginIfNeeded() {
+        guard settings.shouldOfferLaunchAtLogin, panel.isKeyWindow, panel.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = settings.text(.loginPromptTitle)
+        alert.informativeText = settings.text(.loginPromptMessage)
+        alert.addButton(withTitle: settings.text(.loginEnable))
+        alert.addButton(withTitle: settings.text(.loginNotNow)).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: panel) { [weak self] response in
+            guard let self else { return }
+            guard response == .alertFirstButtonReturn else {
+                settings.declineLoginOffer()
+                return
+            }
+            settings.setLaunchAtLogin(true)
+            if settings.launchAtLoginState != .enabled {
+                DispatchQueue.main.async { [weak self] in self?.showSettingsWindow() }
+            }
         }
     }
 
-    private func hideMenuBarCover() {
-        menuBarCoverWindow?.orderOut(nil)
-        menuBarCoverWindow?.alphaValue = 0
+    private func layoutPanel(on screen: NSScreen) {
+        settings.launcherAppearance.refresh(on: screen)
+        let frame = LauncherLayout.frame(on: screen)
+        viewModel.updateGeometry(forPanel: frame.size, iconSize: settings.iconSize)
+        panel.resize(to: frame)
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        guard panel.isVisible, !panel.isClosing,
+              let screen = panel.screen ?? invocationScreen() ?? NSScreen.main else { return }
+        layoutPanel(on: screen)
+    }
+
+    func dismissPanel(completion: (() -> Void)? = nil) {
+        pendingMenuBarOwner = nil
+        guard panel.isVisible, !panel.isClosing, panel.attachedSheet == nil else { return }
+        lastDismissalTime = ProcessInfo.processInfo.systemUptime
+        dismissalMonitor.stop()
+        NotificationCenter.default.post(name: .orbitPadWillDismissPanel, object: nil)
+        // Ordering out a nonactivating panel returns keyboard focus to macOS.
+        panel.dismiss { [weak self] in
+            self?.returnDockActivationIfNeeded()
+            completion?()
+        }
     }
 
     // MARK: - Keyboard
@@ -670,10 +579,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.handleFlagsChanged(event)
             return event
         }
-
     }
 
     private func handleKeyEvent(_ event: NSEvent) -> Bool {
+        // Capture before app menu equivalents such as ⌘W and ⌘, can fire.
+        if let recorder = (event.window ?? NSApp.keyWindow)?.firstResponder as? ShortcutRecorderButton,
+           recorder.isRecording {
+            recorder.keyDown(with: event)
+            return true
+        }
+
         let commandOnly = event.modifierFlags.contains(.command)
             && event.modifierFlags.intersection([.option, .control, .shift]).isEmpty
 
@@ -694,173 +609,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return true
         }
 
-        // The monitor is application-wide, but launcher navigation belongs to
-        // the full-screen panel only. Let settings fields, shortcut recording,
-        // and ordinary macOS window commands receive their native key events.
-        guard panel.isVisible else { return false }
-
-        if event.modifierFlags.contains(.command),
-           event.charactersIgnoringModifiers?.lowercased() == "f" {
-            NotificationCenter.default.post(name: .orbitPadFocusSearch, object: nil)
-            return true
-        }
-
-        if event.keyCode == 48,
-           panel.isVisible,
-           viewModel.openFolder == nil,
-           !viewModel.searchQuery.isEmpty,
-           event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
-            viewModel.advanceSearchSelection(reverse: event.modifierFlags.contains(.shift))
-            return true
-        }
-
-        let textInputActive = isTextInputActive(in: event.window)
-        if textInputActive,
-           event.modifierFlags.contains(.command),
-           event.modifierFlags.intersection([.option, .control, .shift]).isEmpty,
-           (event.keyCode == 0 || event.charactersIgnoringModifiers?.lowercased() == "a"),
-           selectAllInActiveTextInput(in: event.window) {
-            return true
-        }
-
-        if panel.isVisible,
-           viewModel.openFolder != nil,
-           !textInputActive {
-            switch event.keyCode {
-            case 36:
-                NotificationCenter.default.post(name: .orbitPadActivateFolderSelection, object: nil)
-                return true
-            case 48:
-                return true
-            case 123, 124, 125, 126:
-                NotificationCenter.default.post(
-                    name: .orbitPadMoveFolderSelection,
-                    object: Int(event.keyCode)
-                )
-                return true
-            default:
-                break
-            }
-        }
-
-        if event.keyCode == 48,
-           panel.isVisible,
-           viewModel.searchQuery.isEmpty,
-           viewModel.openFolder == nil,
-           event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
-            NotificationCenter.default.post(
-                name: textInputActive ? .orbitPadBlurSearch : .orbitPadFocusSearch,
-                object: nil
-            )
-            return true
-        }
-
-        if panel.isVisible,
-           !textInputActive,
-           viewModel.searchQuery.isEmpty,
-           viewModel.openFolder == nil,
-           event.modifierFlags.contains(.command),
-           event.modifierFlags.intersection([.option, .control, .shift]).isEmpty {
-            switch event.keyCode {
-            case 123:
-                NotificationCenter.default.post(name: .orbitPadPageLeft, object: nil)
-                return true
-            case 124:
-                NotificationCenter.default.post(name: .orbitPadPageRight, object: nil)
-                return true
-            default:
-                break
-            }
-        }
-
-        if textInputActive, event.modifierFlags.contains(.command) {
-            return false
-        }
-
-        switch event.keyCode {
-        case 53:
-            NotificationCenter.default.post(name: .orbitPadEscape, object: nil)
-            return true
-
-        case 36:
-            if panel.isVisible,
-               viewModel.openFolder == nil,
-               !viewModel.searchQuery.isEmpty {
-                guard viewModel.selection != nil else { return true }
-                NotificationCenter.default.post(name: .orbitPadActivateSelection, object: nil)
-                return true
-            }
-            guard !textInputActive else { return false }
-            guard viewModel.selection != nil else { return true }
-            NotificationCenter.default.post(name: .orbitPadActivateSelection, object: nil)
-            return true
-
-        case 123:
-            if viewModel.openFolder == nil, !viewModel.searchQuery.isEmpty {
-                viewModel.moveSelection(direction: .left)
-                return true
-            }
-            guard !textInputActive else { return false }
-            viewModel.moveSelection(direction: .left)
-            return true
-
-        case 124:
-            if viewModel.openFolder == nil, !viewModel.searchQuery.isEmpty {
-                viewModel.moveSelection(direction: .right)
-                return true
-            }
-            guard !textInputActive else { return false }
-            viewModel.moveSelection(direction: .right)
-            return true
-
-        case 125:
-            if viewModel.openFolder == nil, !viewModel.searchQuery.isEmpty {
-                viewModel.moveSelection(direction: .down)
-                return true
-            }
-            guard !textInputActive else { return false }
-            viewModel.moveSelection(direction: .down)
-            return true
-
-        case 126:
-            if viewModel.openFolder == nil, !viewModel.searchQuery.isEmpty {
-                viewModel.moveSelection(direction: .up)
-                return true
-            }
-            guard !textInputActive else { return false }
-            viewModel.moveSelection(direction: .up)
-            return true
-
-        default:
-            return false
-        }
-    }
-
-    private func isTextInputActive(in window: NSWindow?) -> Bool {
-        guard let responder = window?.firstResponder else { return false }
-        if responder is NSTextView || responder is NSTextField { return true }
-        return String(describing: type(of: responder)).contains("FieldEditor")
-    }
-
-    private func selectAllInActiveTextInput(in window: NSWindow?) -> Bool {
-        if let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor {
-            editor.selectAll(nil)
-            return true
-        }
-        if let field = window?.firstResponder as? NSTextField,
-           let editor = field.currentEditor() {
-            editor.selectAll(nil)
-            return true
-        }
-        return NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+        return LauncherKeyboard(viewModel: viewModel, settings: settings)
+            .handle(event, in: panel, commandOnly: commandOnly, dismiss: { self.dismissPanel() })
     }
 
     private func handleFlagsChanged(_ event: NSEvent) {
-        guard panel.isVisible else {
-            viewModel.isEditing = false
-            return
-        }
-        viewModel.isEditing = event.modifierFlags.contains(.option)
+        let editing = panel.isKeyWindow && !panel.isClosing && event.modifierFlags.contains(.option)
+        if viewModel.isEditing != editing { viewModel.isEditing = editing }
     }
 
     private func installNotifications() {
@@ -868,12 +623,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: .orbitPadDismissPanel,
             object: nil,
             queue: .main
-        ) { [weak self] notification in
-            let restoreFocus = notification.userInfo?["restorePreviousApplicationFocus"] as? Bool
-                ?? true
-            Task { @MainActor [weak self] in
-                self?.dismissPanel(restorePreviousApplicationFocus: restoreFocus)
-            }
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.dismissPanel() }
         }
 
         NotificationCenter.default.addObserver(
@@ -885,21 +636,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.presentPanel()
             }
         }
-
-        NotificationCenter.default.addObserver(
-            forName: .orbitPadMenuBarOverlayDimChanged,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let alpha = notification.userInfo?["alpha"] as? CGFloat else { return }
-            let duration = notification.userInfo?["duration"] as? TimeInterval ?? 0.16
-            Task { @MainActor [weak self] in
-                self?.setMenuBarOverlayAlpha(alpha, duration: duration)
-            }
-        }
     }
 
     private func installWorkspaceActivationObserver() {
+        workspaceLaunchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.activationPolicy == .regular, let id = app.bundleIdentifier else { return }
+            Task { @MainActor [weak self] in self?.viewModel.recordLaunch(id: id) }
+        }
         workspaceActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
@@ -910,20 +656,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   application.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
                 return
             }
-            Task { @MainActor [weak self] in
-                self?.lastExternalApplication = application
+            MainActor.assumeIsolated {
+                guard let self, application.ownsMenuBar else { return }
+                let previous = self.lastExternalApplication
+                self.lastExternalApplication = application
+                if self.dockReturnOwner?.processIdentifier != application.processIdentifier {
+                    self.dockReturnOwner = nil
+                }
+                if let expected = self.pendingMenuBarOwner {
+                    if application.processIdentifier != expected.processIdentifier {
+                        self.pendingMenuBarOwner = nil
+                    } else if !NSApp.isActive {
+                        self.finishMenuBarHandoff(owner: application)
+                    }
+                } else if let previous, previous.processIdentifier != application.processIdentifier,
+                          self.isBootstrapped, self.panel.isVisible, !self.panel.isClosing {
+                    // A nonactivating panel may not get applicationDidResignActive on Cmd-Tab.
+                    self.dismissPanel()
+                }
             }
-        }
-    }
-
-    private func setMenuBarOverlayAlpha(_ alpha: CGFloat, duration: TimeInterval) {
-        guard let backgroundView = menuBarCoverWindow?.contentView as? BlurredBackgroundView else { return }
-        guard abs(alpha - menuBarOverlayAlpha) > 0.001 else { return }
-        menuBarOverlayAlpha = alpha
-        if duration <= 0 {
-            backgroundView.setVeilAlpha(alpha)
-        } else {
-            backgroundView.animateVeilAlpha(to: alpha, duration: duration)
         }
     }
 
@@ -934,6 +685,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _, _, _ in
                 self?.scheduleLocalizedChromeRefresh()
+            }
+
+        iconSizeCancellable = settings.$iconSize
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] size in
+                guard let self, panel.isVisible, !panel.isClosing else { return }
+                viewModel.updateGeometry(forPanel: panel.frame.size, iconSize: size)
             }
 
         statusItemVisibilityCancellable = settings.$showMenuBarIcon
@@ -956,22 +716,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshLocalizedChrome() {
-        settingsWindow?.title = settings.text(.settingsTitle)
+        installMainMenu()
+        settingsWindow?.title = settings.text(.settings)
         let appearance = settings.theme.appearance
         NSApp.appearance = appearance
         settingsWindow?.appearance = appearance
-        statusMenuWindow?.appearance = appearance
         panel.appearance = appearance
-        menuBarCoverWindow?.appearance = appearance
     }
 
     private func installApplicationDirectoryMonitor() {
         appDirectoryMonitor.onChange = { [weak self] in
             guard let self else { return }
 
-            log("🟡 application directory changed; refreshing catalog")
+            logger.debug("Application directory changed")
             Task {
-                await self.viewModel.refreshCatalog(force: true)
+                await self.viewModel.refreshCatalog()
             }
         }
 
@@ -984,7 +743,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.appDirectoryMonitor.start()
-                await self?.viewModel.refreshCatalog(force: true)
+                await self?.viewModel.refreshCatalog()
             }
         }
 
@@ -995,7 +754,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.appDirectoryMonitor.start()
-                await self?.viewModel.refreshCatalog(force: true)
+                await self?.viewModel.refreshCatalog()
             }
         }
 
@@ -1006,23 +765,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.settings.refreshSystemTrackpadGestureConflict()
                 TrackpadGestureService.shared.restartAfterWake(
                     preset: self.settings.effectiveTrackpadGesture
                 )
                 self.settings.updateTrackpadServiceStatus(
                     TrackpadGestureService.shared.currentStatus()
                 )
-                self.settings.refreshSystemTrackpadGestureConflict()
-            }
-        }
-
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didUnmountNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                await self?.viewModel.refreshCatalog(force: true)
+                self.appDirectoryMonitor.start()
+                await self.viewModel.refreshCatalog()
             }
         }
     }
@@ -1030,7 +781,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func invocationScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first {
-            NSMouseInRect(mouse, $0.frame, false)
+            $0.frame.contains(mouse)
         }
     }
 }
