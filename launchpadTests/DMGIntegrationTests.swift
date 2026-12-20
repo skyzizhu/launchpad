@@ -118,6 +118,66 @@ final class DMGIntegrationTests: XCTestCase {
         XCTAssertNil(service.badgeStatus)
     }
 
+    func testPinchFramesFollowElapsedTimeAndReverseWithoutOvershoot() {
+        var standard = PinchPresentation(visible: false, reduceMotion: false)
+        var fast = standard
+        for target in [0.48, 0.97, 0.97, 0.21, 0.08, 0.08] {
+            let previous = standard.visibility
+            standard.follow(target)
+            fast.follow(target)
+            standard.advance(by: 1.0 / 60)
+            fast.advance(by: 1.0 / 120)
+            fast.advance(by: 1.0 / 120)
+            XCTAssertEqual(standard.visibility, fast.visibility, accuracy: 0.0001)
+            XCTAssertGreaterThan(standard.visibility, min(previous, target))
+            XCTAssertLessThan(standard.visibility, max(previous, target))
+        }
+    }
+
+    func testPinchReleaseContinuesFromRenderedFrameAndStopsAtEitherEnd() {
+        for showing in [true, false] {
+            for reduced in [true, false] {
+                var frame = PinchPresentation(visible: !showing, reduceMotion: reduced)
+                frame.follow(showing ? 0.75 : 0.25)
+                frame.advance(by: 1.0 / 60)
+                let previous = frame.visibility
+                frame.settle(visible: showing)
+                XCTAssertEqual(frame.visibility, previous)
+                XCTAssertFalse(frame.isTracking)
+                for _ in 0..<16 {
+                    let last = frame.visibility
+                    frame.advance(by: 1.0 / 60)
+                    XCTAssertTrue(showing ? frame.visibility >= last : frame.visibility <= last)
+                    XCTAssertTrue((0...1).contains(frame.visibility))
+                    if reduced { XCTAssertEqual(frame.scale, 1) }
+                }
+                XCTAssertFalse(frame.needsFrame)
+                XCTAssertEqual(frame.visibility, showing ? 1 : 0)
+            }
+        }
+    }
+
+    func testCoalescedFlickCanReverseDuringRelease() {
+        for showing in [true, false] {
+            var frame = PinchPresentation(visible: !showing, reduceMotion: false)
+            let start = frame.visibility
+            frame.follow(showing ? 1 : 0)
+            frame.settle(visible: showing)
+            XCTAssertEqual(frame.visibility, start)
+            frame.advance(by: 1.0 / 60)
+            XCTAssertTrue((0.01...0.2).contains(abs(frame.visibility - start)))
+            frame.advance(by: 1.0 / 60)
+            let interrupted = frame.visibility
+            frame.settle(visible: !showing)
+            XCTAssertEqual(frame.visibility, interrupted)
+            frame.advance(by: 1.0 / 60)
+            XCTAssertLessThan(abs(frame.visibility - start), abs(interrupted - start))
+            for _ in 0..<16 { frame.advance(by: 1.0 / 60) }
+            XCTAssertEqual(frame.visibility, start)
+            XCTAssertFalse(frame.needsFrame)
+        }
+    }
+
     func testPreviewNeverTakesFocusAndDismissResetsInput() async throws {
         let keyBefore = NSApp.keyWindow
         let panel = OrbitPadPanel(content: NSView())
@@ -127,9 +187,24 @@ final class DMGIntegrationTests: XCTestCase {
         XCTAssertTrue(panel.isTrackingPinch)
         XCTAssertTrue(panel.ignoresMouseEvents)
         XCTAssertTrue(NSApp.keyWindow === keyBefore)
-        XCTAssertEqual(panel.alphaValue, 0.42, accuracy: 0.01)
+        func waitForAlpha(_ target: CGFloat) async throws {
+            let deadline = ContinuousClock.now + .seconds(1)
+            while abs(panel.alphaValue - target) > 0.001 && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(panel.alphaValue, target, accuracy: 0.001)
+        }
+        XCTAssertEqual(panel.alphaValue, 0)
+        try await waitForAlpha(0.42)
         panel.followPinch(visibility: 0.08)
-        XCTAssertEqual(panel.alphaValue, 0.08, accuracy: 0.01)
+        XCTAssertEqual(panel.alphaValue, 0.42, accuracy: 0.001)
+        try await waitForAlpha(0.08)
+        panel.restoreAfterPinch()
+        try await waitForAlpha(1)
+        XCTAssertFalse(panel.ignoresMouseEvents)
+        XCTAssertFalse(panel.isPresenting)
+        panel.followPinch(visibility: 0.35)
+        try await waitForAlpha(0.35)
         var completed = false
         panel.dismiss { completed = true }
         let deadline = ContinuousClock.now + .seconds(2)
@@ -140,6 +215,7 @@ final class DMGIntegrationTests: XCTestCase {
         XCTAssertFalse(panel.isVisible)
         XCTAssertFalse(panel.isTrackingPinch)
         XCTAssertFalse(panel.isClosing)
+        XCTAssertEqual(panel.stage.layer?.transform.m11, 1)
         XCTAssertTrue(NSApp.keyWindow === keyBefore)
     }
 }

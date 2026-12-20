@@ -10,8 +10,11 @@ final class OrbitPadPanel: NSPanel {
     private(set) var isClosing = false
     private(set) var hadTextFocusOnMouseDown = false
     private var animationToken = 0
-    private var interactiveVisibility: CGFloat?
-    var isTrackingPinch: Bool { interactiveVisibility != nil }
+    private var pinch: PinchPresentation?
+    private var pinchLink: CADisplayLink?
+    private var previousPinchFrame: CFTimeInterval?
+    private var pinchCompletion: (() -> Void)?
+    var isTrackingPinch: Bool { pinch?.isTracking == true }
     private(set) var isPresenting = false
     private var internalDragBounds = CGRect.zero
     var exportingApplication: Bool { stage.onDragEvent != nil }
@@ -129,25 +132,56 @@ final class OrbitPadPanel: NSPanel {
 
     /// A preview has no keyboard focus. Only a committed opening can become key.
     func followPinch(visibility: CGFloat) {
-        let amount = min(1, max(0, visibility))
-        if interactiveVisibility == nil {
+        if pinch == nil {
             animationToken += 1
             ignoresMouseEvents = true
+            pinch = PinchPresentation(visible: isVisible, reduceMotion: LaunchpadAnimation.reduceMotion)
             if !isVisible {
                 if NSApp.isHidden { NSApp.unhideWithoutActivation() }
                 alphaValue = 0
                 orderFrontRegardless()
             }
         }
-        interactiveVisibility = amount
-        alphaValue = amount
-        if let layer = stage.layer {
-            let scale = LaunchpadAnimation.reduceMotion ? 1 : 1 + (1 - amount) * (LaunchpadAnimation.hiddenScale - 1)
+        pinch?.follow(visibility)
+        schedulePinchFrames()
+    }
+
+    private func schedulePinchFrames() {
+        guard pinchLink == nil else { return }
+        // A preview starts fully transparent. Drive it from the screen even
+        // when the window itself isn't considered visible by the compositor.
+        let selector = #selector(renderPinch(_:))
+        let link = (screen ?? NSScreen.main)?.displayLink(target: self, selector: selector)
+            ?? displayLink(target: self, selector: selector)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        pinchLink = link
+    }
+
+    @objc private func renderPinch(_ link: CADisplayLink) {
+        guard link === pinchLink, var frame = pinch else { return }
+        frame.advance(by: link.targetTimestamp - (previousPinchFrame ?? link.timestamp))
+        previousPinchFrame = link.targetTimestamp
+        pinch = frame
+        alphaValue = frame.visibility
+        if let layer = stage.layer, !frame.reduceMotion {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            layer.transform = Self.centeredTransform(scale: scale, layer: layer)
+            // Leave a hidden panel ready for the next non-gesture animation.
+            let finished = !frame.isTracking && !frame.needsFrame
+            layer.transform = finished ? CATransform3DIdentity : Self.centeredTransform(scale: frame.scale, layer: layer)
             CATransaction.commit()
         }
+        guard !frame.needsFrame else { return }
+        link.invalidate()
+        pinchLink = nil
+        previousPinchFrame = nil
+        guard !frame.isTracking else { return }
+        pinch = nil
+        isPresenting = false
+        let completion = pinchCompletion
+        pinchCompletion = nil
+        completion?()
     }
 
     func restoreAfterPinch() {
@@ -183,24 +217,19 @@ final class OrbitPadPanel: NSPanel {
         let token = animationToken
         let reduced = LaunchpadAnimation.reduceMotion
         isPresenting = showing
-        let progress = interactiveVisibility
-        interactiveVisibility = nil
-        let remaining = progress.map { showing ? 1 - $0 : $0 }
-        let duration = remaining.map { 0.07 + 0.15 * Double($0) }
-            ?? LaunchpadAnimation.presentationDuration(showing: showing, reduceMotion: reduced)
-        let interactiveScale = stage.layer?.transform.m11
-        if progress != nil {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            stage.layer?.transform = CATransform3DIdentity
-            CATransaction.commit()
+        if pinch != nil {
+            // Release and interruptions continue on the same clock as tracking.
+            // A new destination supersedes the previous order-out callback.
+            pinchCompletion = completion
+            pinch?.settle(visible: showing)
+            schedulePinchFrames()
+            return
         }
+        let duration = LaunchpadAnimation.presentationDuration(showing: showing, reduceMotion: reduced)
         let animation = LaunchpadAnimation.presentationAnimation(duration: duration, reduceMotion: reduced)
         if !reduced, let layer = stage.layer {
             let start: CGFloat
-            if progress != nil {
-                start = interactiveScale ?? 1
-            } else if showing && !reversing {
+            if showing && !reversing {
                 start = LaunchpadAnimation.hiddenScale
             } else {
                 start = layer.presentation()?.transform.m11 ?? (showing ? LaunchpadAnimation.hiddenScale : 1)

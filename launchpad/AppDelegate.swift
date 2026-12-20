@@ -553,11 +553,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 ignorePinchUntilLift = true
                 return
             }
-            // A fast flick may begin and end in a single main-thread turn.
-            if motion.finished {
-                if motion.commits { togglePanel() }
-                return
-            }
+            // Coalesced flicks use the same release curve as longer gestures.
+            if motion.finished && !motion.commits { return }
             if motion.direction == .show {
                 guard let screen = invocationScreen() ?? NSScreen.main else { return }
                 dockReturnOwner = nil
