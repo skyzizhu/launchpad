@@ -1,10 +1,17 @@
 import SwiftUI
 
 extension OrbitPadRootView {
+    // The source grid remains mounted until the page settles. Return and
+    // accessibility actions can reach it even when hit testing is disabled.
+    var canActivateHomeItem: Bool {
+        isPresented && !pagerInteraction.isPaging && folders.mode == .home && viewModel.openFolder == nil
+            && !actions.isLaunching && !actions.hasAlert && !actions.movingToTrash
+            && !gridDragSession.isDragging && !gridDragSession.cancelled
+    }
+
     func handleTap(_ item: GridItem) {
-        guard !item.isVacant else { return }
+        guard canActivateHomeItem, !item.isVacant else { return }
         markItemInteraction()
-        guard !actions.isLaunching, !gridDragSession.isDragging, !gridDragSession.cancelled else { return }
         if gridDragSession.landing { gridDragSession.finish() }
 
         switch item {
@@ -16,7 +23,7 @@ extension OrbitPadRootView {
     }
 
     func activateKeyboardSelection() {
-        guard let item = viewModel.selectedItem ?? viewModel.searchResults.first else { return }
+        guard canActivateHomeItem, let item = viewModel.selectedItem ?? viewModel.searchResults.first else { return }
         clearSearchFocus()
         handleTap(item)
     }

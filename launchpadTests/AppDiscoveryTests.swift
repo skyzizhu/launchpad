@@ -150,6 +150,50 @@ final class AppDiscoveryTests: XCTestCase {
         XCTAssertEqual(overflow.limit, 9 * 38)
     }
 
+    @MainActor
+    func testIconWarmupStartsOnTheSelectedPageAndLooksAheadAtLaunch() {
+        let apps = (0..<8).map { app(String($0)) }
+        let pages = apps.map { Page(items: [.app($0)]) }
+        for (center, order) in [(0, [0, 1, 2, 3, 4]), (4, [4, 5, 3, 6, 2]), (7, [7, 6, 5, 4, 3])] {
+            XCTAssertEqual(IconCache.warmupPaths(pages: pages, around: center, pixels: 192),
+                           order.map { apps[$0].bundleURL.path })
+        }
+        XCTAssertTrue(IconCache.warmupPaths(pages: [], around: 0, pixels: 192).isEmpty)
+    }
+
+    @MainActor
+    func testIconWarmupSkipsHiddenAppsDuplicatesAndOffscreenFolderChildren() {
+        var hidden = app("Hidden")
+        hidden.isHidden = true
+        let children = (0..<15).map { app(String($0)) }
+        let folder = FolderItem(name: "Test", children: children)
+        let pages = [Page(items: [.app(hidden), .app(children[0]), .folder(folder)])]
+        let paths = IconCache.warmupPaths(pages: pages, around: 0, pixels: 224)
+        XCTAssertEqual(paths, children.prefix(9).map { $0.bundleURL.path })
+    }
+
+    @MainActor
+    func testIconWarmupLeavesCacheSpaceForFoldersAtLargestSize() {
+        let pages = (0..<6).map { page in
+            Page(items: (0..<35).map { .app(app("\(page)-\($0)")) })
+        }
+        let paths = IconCache.warmupPaths(pages: pages, around: 0, pixels: 256)
+        XCTAssertGreaterThanOrEqual(paths.count, 3 * 35)
+        XCTAssertLessThanOrEqual(paths.count * 256 * 256 * 4, 36 * 1024 * 1024)
+    }
+
+    func testHidingFrequentAppsKeepsPinsLatestAndBadges() {
+        let latest = app("New")
+        let highlights = AppHighlights(pinned: [app("Pin")], recent: [latest],
+                                       frequent: [app("Used")], newIDs: [latest.id])
+        let hidden = highlights.forHeader(showFrequentApps: false)
+        XCTAssertTrue(hidden.frequent.isEmpty)
+        XCTAssertEqual(hidden.pinned, highlights.pinned)
+        XCTAssertEqual(hidden.recent, highlights.recent)
+        XCTAssertEqual(hidden.newIDs, highlights.newIDs)
+        XCTAssertEqual(highlights.forHeader(showFrequentApps: true).frequent.map(\.id), ["Used"])
+    }
+
     func testLeftSuggestionsShareSpaceWithoutDisplacingFrequentApps() {
         let single = SuggestionLayout(width: 90, recentCount: 1, frequentCount: 3, titleWidth: 80)
         XCTAssertEqual(single.latest, 1)

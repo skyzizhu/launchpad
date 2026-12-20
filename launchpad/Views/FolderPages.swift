@@ -8,6 +8,7 @@ struct FolderPages<Content: View>: View {
     let enabled: Bool
     let drag: GridDragSession
     let clearSelection: () -> Void
+    let activateSelection: () -> Void
     let startsOnItem: (CGPoint) -> Bool
     @ViewBuilder let content: (Int) -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,6 +18,7 @@ struct FolderPages<Content: View>: View {
 
     private var width: CGFloat { metrics.panelWidth }
     private var count: Int { metrics.pageCount }
+    private var pageIsStable: Bool { !motion.isTracking && motion.target == nil && motion.position == CGFloat(page) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,8 +26,8 @@ struct FolderPages<Content: View>: View {
                 ForEach(0..<count, id: \.self) { index in
                     content(index)
                         .frame(width: width)
-                        .allowsHitTesting(index == page && !motion.isTracking && motion.target == nil)
-                        .accessibilityHidden(index != page)
+                        .allowsHitTesting(index == page && pageIsStable)
+                        .accessibilityHidden(index != page || !pageIsStable)
                         .offset(x: (CGFloat(index) - motion.position) * width)
                 }
                 HorizontalPagerEventView(enabled: enabled && !drag.isDragging && !dragging,
@@ -57,6 +59,9 @@ struct FolderPages<Content: View>: View {
                 dragging = false
                 settle(page)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .orbitPadActivateFolderSelection)) { _ in
+            if enabled && !drag.isDragging && pageIsStable { activateSelection() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .orbitPadPageLeft)) { _ in
             if enabled && !drag.isDragging { select(page - 1) }

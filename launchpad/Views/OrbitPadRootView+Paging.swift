@@ -95,7 +95,7 @@ extension OrbitPadRootView {
     }
 
     private func preloadPage(_ page: Int) {
-        IconCache.shared.preloadAsync(items: viewModel.pageItems(around: page))
+        IconCache.shared.preloadAsync(pages: displayPages, around: page)
     }
 
     func finishPage(distance: CGFloat, velocity: CGFloat, width: CGFloat) {
@@ -127,10 +127,9 @@ extension OrbitPadRootView {
         if gridDragSession.landing { gridDragSession.finish() }
         let source = displayPage
         let destination = min(max(0, index), max(0, displayPages.count - 1))
-        if pagerInteraction.settle(to: destination, source: source, width: width, velocity: releaseVelocity,
-                                   duration: duration, reduceMotion: reduceMotion) {
-            preloadPage(destination)
-        } else {
+        preloadPage(destination)
+        if !pagerInteraction.settle(to: destination, source: source, width: width, velocity: releaseVelocity,
+                                    duration: duration, reduceMotion: reduceMotion) {
             selectDisplayPage(destination)
         }
     }

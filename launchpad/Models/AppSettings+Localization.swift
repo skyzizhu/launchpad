@@ -124,6 +124,7 @@ extension AppSettings {
         case languageSystem
         case launchAtLogin
         case showMenuBarIcon
+        case showFrequentApps
         case launchAtLoginRequiresApproval
         case launchAtLoginUnavailable
         case openLoginItemsSettings

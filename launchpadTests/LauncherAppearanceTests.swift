@@ -71,6 +71,25 @@ final class LauncherAppearanceTests: XCTestCase {
         }
     }
 
+    func testLiquidBackdropDoesNotInheritTheDefaultFrostedMaterial() async throws {
+        try await withStorage { defaults, file in
+            let model = LauncherAppearance(defaults: defaults, file: file)
+            let backdrop = LauncherBackdrop(appearance: model, radius: 24)
+            model.material = .liquid
+            // The panel and the grid live under separate NSHostingViews.
+            // The backdrop must match explicit Liquid Glass even when its
+            // parent has the default frosted environment.
+            @MainActor func pixels(_ inherited: LauncherMaterial) throws -> Data {
+                let content = backdrop.frame(width: 180, height: 100)
+                    .environment(\.launcherMaterial, inherited)
+                    .environment(\.colorScheme, .light)
+                let image = try XCTUnwrap(ImageRenderer(content: content).cgImage)
+                return try XCTUnwrap(image.dataProvider?.data) as Data
+            }
+            XCTAssertEqual(try pixels(.frosted), try pixels(.liquid))
+        }
+    }
+
     func testLiquidFolderLeavesDistantBackgroundClearThroughoutTransition() async throws {
         try await withStorage { defaults, file in
             let model = LauncherAppearance(defaults: defaults, file: file)

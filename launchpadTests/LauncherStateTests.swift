@@ -100,6 +100,8 @@ final class LauncherStateTests: XCTestCase {
         XCTAssertEqual(settings.trackpadGesture, .fourFingerPinch)
         XCTAssertEqual(settings.scrollDirection, .horizontal)
         XCTAssertEqual(settings.iconSize, .medium)
+        XCTAssertTrue(settings.showFrequentApps)
+        settings.showFrequentApps = false
         settings.language = .spanish
         settings.scrollDirection = .vertical
         settings.iconSize = .large
@@ -108,6 +110,9 @@ final class LauncherStateTests: XCTestCase {
         XCTAssertEqual(restored.language, .spanish)
         XCTAssertEqual(restored.scrollDirection, .vertical)
         XCTAssertEqual(restored.iconSize, .large)
+        XCTAssertFalse(restored.showFrequentApps)
+        restored.showFrequentApps = true
+        XCTAssertTrue(AppSettings(defaults: defaults).showFrequentApps)
         XCTAssertEqual(restored.launcherAppearance.material, .liquid)
     }
 }

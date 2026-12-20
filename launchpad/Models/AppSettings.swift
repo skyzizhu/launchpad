@@ -107,6 +107,10 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var showFrequentApps: Bool {
+        didSet { defaults.set(showFrequentApps, forKey: Self.showFrequentAppsKey) }
+    }
+
     @Published private(set) var activeHotkey: Hotkey?
     @Published private(set) var shortcutRejected = false
 
@@ -142,6 +146,7 @@ final class AppSettings: ObservableObject {
     private static let launchAtLoginKey = "OrbitPad.settings.launchAtLogin"
     private static let launchAtLoginDefaultMigrationKey = "OrbitPad.settings.launchAtLoginDefault.v2"
     private static let showMenuBarIconKey = "OrbitPad.settings.showMenuBarIcon"
+    private static let showFrequentAppsKey = "OrbitPad.settings.showFrequentApps"
     private static let hotkeyKey = "OrbitPad.settings.hotkey"
     private static let customHotkeyKey = "OrbitPad.settings.customHotkey"
     private static let trackpadGestureKey = "OrbitPad.settings.trackpadGesture"
@@ -157,6 +162,7 @@ final class AppSettings: ObservableObject {
         launcherAppearance = LauncherAppearance(defaults: defaults)
         scrollDirection = .preference(defaults.string(forKey: Self.scrollDirectionKey))
         iconSize = .preference(defaults.string(forKey: Self.iconSizeKey))
+        showFrequentApps = defaults.object(forKey: Self.showFrequentAppsKey) as? Bool ?? true
         let storedTheme = defaults.string(forKey: Self.themeKey)
         theme = storedTheme.flatMap(Theme.init(rawValue:)) ?? .system
 

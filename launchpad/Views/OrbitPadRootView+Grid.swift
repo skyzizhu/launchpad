@@ -48,7 +48,7 @@ extension OrbitPadRootView {
         PageGridView(
             drag: gridDragSession.appearance, page: page, geometry: geometry,
             language: settings.effectiveLanguage,
-            isEditing: viewModel.isEditing && isPresented && !folders.homeHidden,
+            isEditing: editingGrid,
             selection: selection, section: section, continuous: continuous,
             launchPhase: actions.phase, launchingItemId: actions.launchingID,
             onItemTap: handleTap, onItemShowInFinder: showInFinder,
@@ -56,6 +56,10 @@ extension OrbitPadRootView {
             onBeginEditing: { viewModel.isEditing = true }
         )
         .equatable()
+    }
+
+    private var editingGrid: Bool {
+        viewModel.isEditing && isPresented && !folders.homeHidden
     }
 
     private var continuousGrid: some View {
@@ -95,9 +99,9 @@ extension OrbitPadRootView {
                         AppIconView(
                             item: item,
                             geometry: viewModel.geometry,
-                            isEditing: false,
+                            isEditing: editingGrid,
                             isSelected: viewModel.selection == IndexPath(item: index, section: 0),
-                            phase: 0,
+                            phase: Double(index % 5) * 0.31,
                             isDropTarget: false,
                             isFolderMergeCandidate: false,
                             isFolderMergeTarget: false,

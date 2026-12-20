@@ -32,7 +32,7 @@ extension OrbitPadRootView {
         // folder, or do this work while the user is moving between pages.
         guard let folder = folderToPrepare, folder.id != folders.preparedID else { return }
         do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
-        guard !Task.isCancelled, !pagerInteraction.isPaging, viewModel.openFolder == nil else { return }
+        guard isPresented, !Task.isCancelled, !pagerInteraction.isPaging, viewModel.openFolder == nil else { return }
         folders.preparedID = folder.id
     }
 

@@ -74,10 +74,17 @@ struct OrbitPadRootView: View {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .orbitPadWillDismissPanel)) { _ in
                     // Freeze a partially swiped page while the entire window fades.
-                    // The next presentation resets its position offscreen.
                     isPresented = false
                     actions.cancelLaunch()
                     cancelDrag()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .orbitPadDidDismissPanel)) { _ in
+                    // Only tear down the overlay after the fade. Closing it
+                    // also publishes catalog changes deferred while it was open.
+                    guard !isPresented else { return }
+                    folders.preparedID = nil
+                    forceCloseFolderState()
+                    resetPaging()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .orbitPadWillPresentPanel)) { _ in
                     resetTransientStateForPresentation()
@@ -143,7 +150,9 @@ struct OrbitPadRootView: View {
 
             VStack(spacing: 0) {
                 LauncherHeader(
-                    width: width, highlights: viewModel.isEditing ? AppHighlights() : viewModel.highlights,
+                    width: width,
+                    highlights: viewModel.isEditing ? AppHighlights() :
+                        viewModel.highlights.forHeader(showFrequentApps: settings.showFrequentApps),
                     text: searchTextBinding, isFocused: $searchFocused,
                     onOpenSettings: {
                         guard !actions.isLaunching, !gridDragSession.isDragging else { return }
@@ -151,7 +160,7 @@ struct OrbitPadRootView: View {
                         onOpenSettings()
                     }
                 ) { app in
-                    guard !actions.isLaunching, !pagerInteraction.isPaging, !gridDragSession.isDragging else { return }
+                    guard canActivateHomeItem else { return }
                     markItemInteraction()
                     launch(app: app, itemId: "shortcut:" + app.id)
                 }

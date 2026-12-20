@@ -43,10 +43,10 @@ struct LauncherKeyboard {
             return true
         }
 
-        let textInputActive = isTextInputActive(in: event.window)
+        let textInputActive = isTextInputActive(in: panel)
         if textInputActive, commandOnly,
            (event.keyCode == 0 || event.charactersIgnoringModifiers?.lowercased() == "a"),
-           selectAllInActiveTextInput(in: event.window) {
+           selectAllInActiveTextInput(in: panel) {
             return true
         }
 
@@ -132,7 +132,24 @@ struct LauncherKeyboard {
             return true
 
         default:
+            // Give the original key event to AppKit's field editor. Appending
+            // event.characters by hand would bypass input methods and dead keys.
+            if !textInputActive, viewModel.openFolder == nil, !viewModel.isEditing,
+               Self.startsSearch(event) {
+                panel.focusSearchForTyping()
+            }
             return false
+        }
+    }
+
+    static func startsSearch(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              event.modifierFlags.intersection([.command, .control, .option, .function]).isEmpty,
+              let characters = event.charactersIgnoringModifiers else { return false }
+        return characters.unicodeScalars.contains {
+            !CharacterSet.whitespacesAndNewlines.contains($0) &&
+            !CharacterSet.controlCharacters.contains($0) &&
+            !(0xF700...0xF8FF).contains($0.value)
         }
     }
 

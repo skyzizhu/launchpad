@@ -25,9 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var panel: OrbitPadPanel = {
         let host = NSHostingView(
             rootView: OrbitPadRootView(viewModel: viewModel) { [weak self] in
-                self?.dismissPanel { [weak self] in
-                    self?.showSettingsWindow()
-                }
+                self?.showSettingsWindow()
             }
             .environmentObject(settings)
         )
@@ -40,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastDismissalTime: TimeInterval = -.infinity
     private var iconSizeCancellable: AnyCancellable?
     private var settingsWindow: NSWindow?
+    private var settingsPendingDismissal = false
     private var localKeyMonitor: Any?
     private var flagsMonitor: Any?
     private var bootstrapTask: Task<Void, Never>?
@@ -67,11 +66,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openLauncher: { [weak self] in self?.presentPanel() },
         refreshApplications: { [weak self] in
             guard let self else { return false }
+            await self.bootstrapTask?.value
             await self.viewModel.refreshCatalog()
             return true
         },
         resetLayout: { [weak self] in
             guard let self else { return false }
+            await self.bootstrapTask?.value
             try await self.viewModel.resetToDefaultLayout()
             return true
         }
@@ -125,6 +126,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // this to finish so the opening animation does not fight page creation.
         bootstrapTask = Task { [weak self] in
             guard let self else { return }
+            // Size the first renditions before reading the saved layout. Doing
+            // this at presentation would discard smaller icons already loaded.
+            if let screen = invocationScreen() ?? NSScreen.main {
+                viewModel.updateGeometry(forPanel: LauncherLayout.frame(on: screen).size,
+                                         iconSize: settings.iconSize)
+            }
             await viewModel.bootstrap()
             await MainActor.run {
                 self.isBootstrapped = true
@@ -382,7 +389,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard panel.attachedSheet == nil else { return }
         shouldAutomaticallyPresentOnLaunch = false
         pendingPresentAfterBootstrap = false
-        dismissPanel()
+        pendingMenuBarOwner = nil
+        // Ordering out the nonactivating panel restores the previous app's
+        // focus. Finish that handoff first, including a fade already in flight.
+        if panel.isVisible || panel.isClosing {
+            settingsPendingDismissal = true
+            dismissPanel()
+            return
+        }
+        settingsPendingDismissal = false
         settings.refreshLaunchAtLoginStatus()
         settings.refreshSystemTrackpadGestureConflict()
         settings.refreshTrackpadServiceIfNeeded()
@@ -401,6 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         // Settings opens on request. Titled windows otherwise opt into AppKit restoration.
         window.isRestorable = false
+        window.collectionBehavior.insert(.moveToActiveSpace)
         window.title = settings.text(.settings)
         window.appearance = settings.theme.appearance
         window.isReleasedWhenClosed = false
@@ -423,8 +439,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func bringSettingsForward(_ window: NSWindow) {
         if NSApp.isHidden { NSApp.unhide(nil) }
         if window.isMiniaturized { window.deminiaturize(nil) }
-        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        if !NSApp.isActive {
+            // Activation is cooperative. Raise this window once while AppKit
+            // completes the request, without making Settings a floating panel.
+            window.orderFrontRegardless()
+            NSApp.activate()
+        }
     }
 
     // MARK: - Panel
@@ -438,6 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func presentPanel() {
+        settingsPendingDismissal = false
         dockReturnOwner = nil
         guard isBootstrapped else {
             pendingPresentAfterBootstrap = true
@@ -502,9 +524,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewModel.updateHighlights()
         Task { await viewModel.refreshForPresentation() }
         layoutPanel(on: screen)
-        IconCache.shared.preloadAsync(
-            items: viewModel.pageItems(around: viewModel.currentPage)
-        )
+        IconCache.shared.preloadAsync(pages: viewModel.pages, around: viewModel.currentPage)
         panel.present { [weak self] in
             self?.offerLaunchAtLoginIfNeeded()
         }
@@ -556,7 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         layoutPanel(on: screen)
     }
 
-    func dismissPanel(completion: (() -> Void)? = nil) {
+    func dismissPanel() {
         pendingMenuBarOwner = nil
         guard panel.isVisible, !panel.isClosing, panel.attachedSheet == nil else { return }
         lastDismissalTime = ProcessInfo.processInfo.systemUptime
@@ -564,8 +584,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.post(name: .orbitPadWillDismissPanel, object: nil)
         // Ordering out a nonactivating panel returns keyboard focus to macOS.
         panel.dismiss { [weak self] in
-            self?.returnDockActivationIfNeeded()
-            completion?()
+            guard let self else { return }
+            NotificationCenter.default.post(name: .orbitPadDidDismissPanel, object: nil)
+            if settingsPendingDismissal {
+                showSettingsWindow()
+            } else {
+                returnDockActivationIfNeeded()
+            }
         }
     }
 

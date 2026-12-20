@@ -667,6 +667,89 @@ final class launchpadTests: XCTestCase {
     }
 
     @MainActor
+    func testFolderDefersNewInstallAndReindexKeepsUnchangedSearchResults() async throws {
+        let id = UUID().uuidString
+        let base = URL.temporaryDirectory.appending(path: id)
+        let root = base.appending(path: "Applications")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let repository = LayoutRepository(directory: base.appending(path: "Saved"))
+        defer {
+            repository.flush()
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: base)
+        }
+        try makeTestApplication(at: root.appending(path: "NoteBook.app"), bundleIdentifier: "test.Book")
+        let model = OrbitPadViewModel(catalog: AppCatalogService(searchRoots: [root]),
+                                      repository: repository, defaults: defaults)
+        await model.bootstrap()
+        let app = try XCTUnwrap(model.pages.first?.items.first?.app)
+        let folder = FolderItem(name: "Writing", children: [app])
+        model.openFolderItem(folder)
+        model.beginFolderRename(folder.id)
+        try makeTestApplication(at: root.appending(path: "NotePad.app"), bundleIdentifier: "test.Pad")
+        await model.refreshCatalog()
+        XCTAssertEqual(model.pages.flatMap(\.items).count, 1)
+        model.closeFolder()
+        XCTAssertFalse(model.isRenamingFolder)
+        XCTAssertEqual(model.pages.flatMap(\.items).count, 2)
+
+        model.searchQuery = "Note"
+        model.updateSearch()
+        let timeout = ContinuousClock.now + .seconds(3)
+        while model.isPreparingSearch && .now < timeout { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(model.searchResults.count, 2)
+        model.hideFromGrid(itemId: GridItem.app(app).id)
+        // No suspension here. The old match must already be gone and the
+        // unaffected icon must remain visible before the async index returns.
+        XCTAssertEqual(model.searchResults.compactMap { $0.app?.id }, ["test.Pad"])
+        model.hideFromGrid(itemId: try XCTUnwrap(model.searchResults.first?.id))
+        XCTAssertTrue(model.searchResults.isEmpty)
+    }
+
+    @MainActor
+    func testResetPublishesOnlyAfterSuccessfulLayoutWrite() async throws {
+        let id = UUID().uuidString
+        let base = URL.temporaryDirectory.appending(path: id)
+        let root = base.appending(path: "Applications")
+        let saved = base.appending(path: "Saved")
+        let file = saved.appending(path: "layout.json")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let repository = LayoutRepository(directory: saved)
+        defer {
+            repository.flush()
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: base)
+        }
+        try makeTestApplication(at: root.appending(path: "Notes.app"), bundleIdentifier: "test.Notes")
+        let model = OrbitPadViewModel(catalog: AppCatalogService(searchRoots: [root]),
+                                      repository: repository, defaults: defaults)
+        await model.bootstrap()
+        let app = try XCTUnwrap(model.pages.first?.items.first?.app)
+        model.togglePin(app)
+        model.searchQuery = "Notes"
+        let original = model.pages
+        repository.flush()
+        // A directory at the destination makes an atomic file replacement fail.
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        do {
+            try await model.resetToDefaultLayout()
+            XCTFail("Reset should propagate the write failure")
+        } catch {
+            XCTAssertEqual(model.pages, original)
+            XCTAssertEqual(model.highlights.pinned.map(\.id), [app.id])
+            XCTAssertEqual(model.searchQuery, "Notes")
+        }
+        try FileManager.default.removeItem(at: file)
+        try await model.resetToDefaultLayout()
+        let restored = try await repository.load()
+        XCTAssertEqual(restored.pages, model.pages)
+        XCTAssertNil(restored.pinnedAppIDs)
+        XCTAssertTrue(model.highlights.pinned.isEmpty)
+        XCTAssertTrue(model.searchQuery.isEmpty)
+    }
+
+    @MainActor
     func testPinsSurviveRestartAndOnlySuccessfulTrashRemovesTheShortcut() async throws {
         let id = UUID().uuidString
         let base = FileManager.default.temporaryDirectory.appending(path: id)

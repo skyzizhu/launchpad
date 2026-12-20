@@ -136,21 +136,26 @@ struct AppearanceSettings: View {
         .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.08)) }
     }
 
+    @ViewBuilder private var wallpaperControls: some View {
+        Picker(settings.text(.pictureSource), selection: preference(\.source)) {
+            Text(settings.text(.builtInWallpaper)).tag(WallpaperSource.builtIn)
+            Text(settings.text(.desktopWallpaper)).tag(WallpaperSource.desktop)
+            if model.hasCustomImage {
+                Text(settings.text(.customWallpaper)).tag(WallpaperSource.custom)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("settings.wallpaperSource")
+        Button(settings.text(.chooseWallpaper)) { pickingImage = true }
+            .accessibilityIdentifier("settings.chooseImage")
+    }
+
     @ViewBuilder private var imageOptions: some View {
         SettingsRow(text: settings.text(.pictureSource), symbol: "photo.fill", tint: .teal) {
-            HStack(spacing: 8) {
-                Picker(settings.text(.pictureSource), selection: preference(\.source)) {
-                    Text(settings.text(.builtInWallpaper)).tag(WallpaperSource.builtIn)
-                    Text(settings.text(.desktopWallpaper)).tag(WallpaperSource.desktop)
-                    if model.hasCustomImage {
-                        Text(settings.text(.customWallpaper)).tag(WallpaperSource.custom)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("settings.wallpaperSource")
-                Button(settings.text(.chooseWallpaper)) { pickingImage = true }
-                    .accessibilityIdentifier("settings.chooseImage")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { wallpaperControls }.fixedSize()
+                VStack(alignment: .trailing, spacing: 8) { wallpaperControls }
             }
         }
         if model.unavailable && !model.isImporting {

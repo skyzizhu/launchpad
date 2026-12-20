@@ -20,54 +20,36 @@ Name availability and trademark clearance for “LaunchSpace” must be verified
 
 ### Subtitle
 
-**Find every app in a gesture**
+**Find, Launch & Organize Apps**
 
 ### Promotional Text
 
-Launch, search, and organize every Mac app from one elegant grid. Build folders, arrange pages, use the keyboard, and keep your layout exactly where you left it.
+Give every Mac app a familiar spot. Pin your favorites, group apps into folders, or start typing and press Return to open the one you need.
 
 ### Description
 
-LaunchSpace is a visual app launcher and organizer made specifically for Mac.
+LaunchSpace is a visual app launcher for Mac that remembers how you arrange your apps. Keep everyday tools within reach, group related apps into folders, and find them in the same familiar places next time.
 
-Open a spacious grid of your installed applications, find what you need with instant search, and launch it without digging through folders. LaunchSpace uses the real icons and localized names from applications on your Mac, then keeps your personal arrangement ready for the next time you open it.
+Open apps from the keyboard
+Bring up LaunchSpace with a shortcut you choose and start typing. Use the arrow keys to select a result, then press Return to open it. Search also supports Simplified and Traditional Chinese, full Pinyin, and Pinyin initials.
 
-ORGANIZE YOUR WAY
+Organize by drag and drop
+Drag an app to a new spot or drop it onto another app to create a folder. Rename folders, move apps between pages, or drag an app back out to the grid. A badge helps you spot newly installed apps.
 
-• Drag apps to the exact position you want
-• Create folders by bringing two apps together
-• Add apps to existing folders or drag them back to the main grid
-• Move apps between pages
-• Rename folders and preserve the complete layout
+Keep favorites close
+Pin apps beside the search field without moving their original icons. Scroll sideways to see more pins. You can also show frequently used apps or turn off suggestions for a simpler view.
 
-FAST WITH A MOUSE, TRACKPAD, OR KEYBOARD
+Browse by page or scroll
+Swipe between pages if you remember apps by location, or scroll vertically through one continuous list. Your choice applies to both the main grid and folders. Switching views keeps your apps in order.
 
-• Search installed apps as you type
-• Navigate apps and folders with the arrow keys
-• Press Return to open the current selection
-• Use Tab to move through search results
-• Switch pages with Command-Left and Command-Right
-• Configure a global shortcut and supported trackpad gestures
+Make it feel at home on your Mac
+Choose Liquid Glass or Frosted Glass in light or dark mode. With Frosted Glass, use a built-in wallpaper, your desktop background, a personal image, or a solid color. Pick from three icon sizes without resizing the launcher.
 
-DESIGNED FOR macOS
-
-• Native SwiftUI and AppKit interface
-• Adaptive Liquid Glass panel with smooth folder transitions
-• Multi-display support
-• VoiceOver labels and Reduce Motion behavior
-• Interface localization for English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German, Spanish, and Arabic
-
-PRIVATE BY DESIGN
-
-LaunchSpace works locally. It reads installed application information and icons to build your launcher and stores your arrangement on your Mac. No account is required.
-
-Requires macOS 26 or later.
-
-LaunchSpace is an independent application and is not affiliated with Apple Inc.
+No account required. Your layout and app usage history stay on your Mac.
 
 ### Keywords
 
-`launcher,apps,organizer,folders,search,keyboard,productivity,shortcut,grid,macOS`
+`launcher,organizer,folders,shortcuts,keyboard,search,grid,trackpad,pinned,icons,desktop,hotkey`
 
 ### Suggested Category
 
@@ -76,10 +58,11 @@ LaunchSpace is an independent application and is not affiliated with Apple Inc.
 
 ### Screenshot Captions
 
-1. **Every app, exactly where you expect it**
-2. **Search instantly and launch from the keyboard**
-3. **Organize apps into flexible folders**
-4. **Navigate every page from the keyboard**
+1. **Find any app in seconds**
+2. **Drag. Drop. Organize.**
+3. **Swipe across. Scroll down.**
+4. **Light, dark or automatic**
+5. **One shortcut away**
 
 ---
 
@@ -91,54 +74,36 @@ LaunchSpace is an independent application and is not affiliated with Apple Inc.
 
 ### 副标题
 
-**一触即达，找到每个应用**
+**快速启动，轻松整理你的应用**
 
 ### 推广文本
 
-在优雅的应用网格中启动、搜索和整理 Mac 上的所有应用。创建文件夹、调整页面、使用键盘操作，并让布局始终停留在你熟悉的位置。
+记得图标的位置，就直接点开。只记得名字，输入拼音首字母也能找到。用 LaunchSpace 把常用应用置顶，随时切换横向翻页和纵向滚动，熟悉的排列保持不变。
 
 ### 描述
 
-LaunchSpace 是一款专为 Mac 设计的可视化应用启动器和整理工具。
+LaunchSpace 是一款为 Mac 设计的应用启动台。把每天用的应用放在顺手的位置，把偶尔才用的工具收进文件夹。下次打开，仍能在熟悉的地方找到它们。
 
-打开宽松清晰的应用网格，通过即时搜索找到需要的应用，不必再逐层翻找文件夹。LaunchSpace 会读取 Mac 上应用的真实图标和本地化名称，并在下次打开时恢复你的个人排列。
+输入几个字母，打开想用的应用
+用自定义快捷键唤出启动台，直接输入就能搜索，无需先点搜索框。支持中英文名称、简繁体中文、拼音全拼和首字母。想打开「备忘录」？试试输入 bwl，用方向键选中，按回车打开。
 
-按照你的习惯整理
+按自己的习惯整理
+拖动图标调整顺序，或将一个应用拖到另一个上创建文件夹。你可以给文件夹改名，也可以随时把应用拖出来。新安装的应用会带有标记，方便你第一次找到它。
 
-• 将应用拖到你想要的准确位置
-• 将两个应用合并，快速创建文件夹
-• 把应用加入已有文件夹，或重新拖回主网格
-• 在不同页面之间移动应用
-• 修改文件夹名称并持久保存完整布局
+把常用应用放在手边
+将喜欢的应用置顶到搜索框旁，原来的图标仍留在原处。置顶应用多了，左右滑动即可浏览。你也可以让 LaunchSpace 显示经常使用的应用，或在设置中关闭这项推荐。
 
-鼠标、触控板和键盘都高效
+选择喜欢的浏览方式
+喜欢按位置记住应用，就左右翻页。想一口气浏览整个列表，就上下连续滚动。主界面和文件夹使用同一种浏览方式，切换时保留原有排列。
 
-• 输入文字即可搜索已安装应用
-• 使用方向键选择应用与文件夹
-• 按 Return 打开当前选中项
-• 使用 Tab 在搜索结果之间切换
-• 使用 Command-左/右方向键快速翻页
-• 配置全局快捷键和支持的触控板手势
+让启动台融入桌面
+选择液态玻璃或毛玻璃，搭配浅色或深色外观。毛玻璃模式下，还能选用内置壁纸、桌面背景、自己的图片或纯色。三档图标大小可调，启动台窗口大小保持不变。
 
-为 macOS 原生打造
-
-• 使用 SwiftUI 与 AppKit 构建的原生界面
-• 自适应液态玻璃面板与流畅的文件夹转场
-• 支持多显示器
-• 支持 VoiceOver 与“减弱动态效果”
-• 界面支持英语、简体中文、繁体中文、日语、韩语、法语、德语、西班牙语和阿拉伯语
-
-本地工作，重视隐私
-
-LaunchSpace 在本机读取已安装应用的信息和图标，并将你的排列保存在 Mac 上，无需注册账户。
-
-需要 macOS 26 或更高版本。
-
-LaunchSpace 是一款独立应用，与 Apple Inc. 没有关联。
+无需注册账号。应用布局和使用记录保存在你的 Mac 上。
 
 ### 关键词
 
-`应用启动器,应用整理,文件夹,搜索,键盘,效率,快捷键,网格,启动,macOS`
+`启动台,应用启动器,软件管理,拼音搜索,快捷键,文件夹,图标整理,触控板`
 
 ### 建议分类
 
@@ -147,10 +112,11 @@ LaunchSpace 是一款独立应用，与 Apple Inc. 没有关联。
 
 ### 预览图文案
 
-1. **所有应用，都在熟悉的位置**
-2. **即时搜索，用键盘快速启动**
-3. **用灵活的文件夹整理应用**
-4. **用键盘选中应用并快速翻页**
+1. **想用的应用，一搜即达**
+2. **拖到一起，自成一组**
+3. **左右翻页，上下滑动**
+4. **明暗随心，质感随选**
+5. **快捷键唤出，轻扫翻页**
 
 ---
 
@@ -181,13 +147,8 @@ Do not submit the current development binary until these items are resolved.
 ## Asset Deliverables
 
 - `assets/app-store/LaunchSpace-AppIcon-1024.png`
-- `assets/app-store/preview-en-01-home.png`
-- `assets/app-store/preview-en-02-search.png`
-- `assets/app-store/preview-en-03-folders.png`
-- `assets/app-store/preview-en-04-keyboard.png`
-- `assets/app-store/preview-zh-01-home.png`
-- `assets/app-store/preview-zh-02-search.png`
-- `assets/app-store/preview-zh-03-folders.png`
-- `assets/app-store/preview-zh-04-keyboard.png`
+- [LaunchSpace 1.0 overview](assets/app-store/LaunchSpace-1.0/Overview.jpg)
+- [English screenshots](assets/app-store/LaunchSpace-1.0/en-US/)
+- [Simplified Chinese screenshots](assets/app-store/LaunchSpace-1.0/zh-Hans/)
 
 The final screenshots should be exported at a currently accepted Mac App Store screenshot size, use real LaunchSpace UI captures, and avoid showing private user information or third-party content without permission.

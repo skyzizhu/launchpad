@@ -34,6 +34,7 @@ struct FolderExpansionView: View {
     @State private var selectedAppId: String?
     @FocusState private var nameFieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var settings: AppSettings
 
     init(
@@ -91,8 +92,8 @@ struct FolderExpansionView: View {
                     .zIndex(2)
 
                 closeButton
-                    .frame(width: metrics.panelWidth, alignment: .trailing)
-                    .position(x: metrics.panelRect.midX, y: metrics.titleCenter.y)
+                    .position(metrics.closeCenter)
+                    .environment(\.layoutDirection, .leftToRight)
                     .modifier(FolderFade(progress: expanded ? 1 : 0, layer: .close, reduceMotion: reduceMotion))
                     .allowsHitTesting(isInteractive && !drag.isDragging)
                     .accessibilityHidden(!isInteractive)
@@ -110,6 +111,8 @@ struct FolderExpansionView: View {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .orbitPadActivateFolderSelection)) { _ in
+                // A paged folder routes Return through its own motion state.
+                guard !metrics.requiresScrolling || settings.scrollDirection == .vertical else { return }
                 activateKeyboardSelection()
             }
         }
@@ -217,6 +220,7 @@ struct FolderExpansionView: View {
         } else {
             FolderPages(metrics: metrics, page: $drag.folderPage, enabled: isInteractive && !editingName, drag: drag,
                         clearSelection: { selectedAppId = nil },
+                        activateSelection: activateKeyboardSelection,
                         startsOnItem: { point in
                             metrics.dragSource(at: point, children: children, page: drag.folderPage,
                                                vertical: false, offset: 0, rtl: settings.layoutDirection == .rightToLeft) != nil
@@ -261,10 +265,11 @@ struct FolderExpansionView: View {
     private func headerIcon(_ symbol: String, diameter: CGFloat, font: Font) -> some View {
         Image(systemName: symbol)
             .font(font)
-            .foregroundStyle(.primary)
+            .foregroundStyle(.white)
             .frame(width: diameter, height: diameter)
             .background { LauncherGlass(shape: Circle(), surface: .control) }
             .modifier(LauncherControlAppearance())
+            .environment(\.lightLauncherHeader, scheme == .light)
     }
 
     private var closeButton: some View {

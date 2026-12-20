@@ -375,6 +375,13 @@ extension AppSettings {
             .simplifiedChinese: "开机启动", .traditionalChinese: "登入時啟動", .japanese: "ログイン時に起動", .korean: "로그인 시 실행",
             .english: "Launch at Login", .french: "Lancer à l’ouverture de session", .german: "Beim Anmelden starten", .spanish: "Abrir al iniciar sesión", .arabic: "التشغيل عند تسجيل الدخول"
         ],
+        .showFrequentApps: [
+            .simplifiedChinese: "显示常用应用", .traditionalChinese: "顯示常用應用程式",
+            .japanese: "よく使うアプリを表示", .korean: "자주 사용하는 앱 표시",
+            .english: "Show Frequently Used Apps", .french: "Afficher les apps souvent utilisées",
+            .german: "Häufig verwendete Apps anzeigen", .spanish: "Mostrar apps de uso frecuente",
+            .arabic: "إظهار التطبيقات شائعة الاستخدام"
+        ],
         .showMenuBarIcon: [
             .simplifiedChinese: "在菜单栏中显示图标", .traditionalChinese: "在選單列中顯示圖示", .japanese: "メニューバーにアイコンを表示", .korean: "메뉴 막대에 아이콘 표시",
             .english: "Show Icon in Menu Bar", .french: "Afficher l’icône dans la barre des menus", .german: "Symbol in der Menüleiste anzeigen", .spanish: "Mostrar el icono en la barra de menús", .arabic: "إظهار الأيقونة في شريط القوائم"

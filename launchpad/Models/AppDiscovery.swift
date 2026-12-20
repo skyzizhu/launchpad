@@ -7,6 +7,13 @@ struct AppHighlights: Equatable {
     var recent: [AppItem] = []
     var frequent: [AppItem] = []
     var newIDs: Set<String> = []
+
+    func forHeader(showFrequentApps: Bool) -> Self {
+        guard !showFrequentApps else { return self }
+        var visible = self
+        visible.frequent = []
+        return visible
+    }
 }
 
 /// Local aggregates only. Never export usage with the user's page layout.

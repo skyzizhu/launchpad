@@ -4,6 +4,7 @@ extension Notification.Name {
     static let orbitPadDismissPanel = Notification.Name("orbitPadDismissPanel")
     static let orbitPadWillPresentPanel = Notification.Name("orbitPadWillPresentPanel")
     static let orbitPadWillDismissPanel = Notification.Name("orbitPadWillDismissPanel")
+    static let orbitPadDidDismissPanel = Notification.Name("orbitPadDidDismissPanel")
     static let orbitPadScrollToEnd = Notification.Name("orbitPadScrollToEnd")
     static let orbitPadPageLeft = Notification.Name("orbitPadPageLeft")
     static let orbitPadPageRight = Notification.Name("orbitPadPageRight")

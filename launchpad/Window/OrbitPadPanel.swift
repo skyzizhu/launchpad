@@ -55,6 +55,22 @@ final class OrbitPadPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    /// Only the home search field is editable when a folder isn't presented.
+    /// Look it up on the first printable key, never during SwiftUI layout.
+    func focusSearchForTyping() {
+        func findField(in view: NSView) -> NSTextField? {
+            guard !view.isHidden else { return nil }
+            if let field = view as? NSTextField, field.isEnabled, field.isEditable { return field }
+            for child in view.subviews {
+                if let field = findField(in: child) { return field }
+            }
+            return nil
+        }
+        guard let contentView, let field = findField(in: contentView),
+              makeFirstResponder(field), let editor = field.currentEditor() else { return }
+        editor.selectedRange = NSRange(location: editor.string.utf16.count, length: 0)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown {
             // AppKit can end editing before SwiftUI recognizes the tap on mouse-up.

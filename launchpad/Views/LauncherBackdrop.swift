@@ -12,7 +12,10 @@ struct LauncherBackdrop: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if appearance.material == .liquid {
+            // The stationary backdrop has its own hosting view. It doesn't
+            // inherit the material set on the animated grid's SwiftUI tree.
             LauncherGlass(shape: shape, surface: .panel)
+                .environment(\.launcherMaterial, appearance.material)
         } else {
             ZStack {
                 if appearance.usesFrostedArtwork {

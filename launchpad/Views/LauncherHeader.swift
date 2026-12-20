@@ -269,7 +269,7 @@ private struct PinnedStrip<Content: View>: View {
                     .accessibilityHidden(true)
             }
             ScrollView(.horizontal) {
-                HStack(spacing: 2, content: content)
+                LazyHStack(spacing: 2, content: content)
                     .frame(height: LauncherLayout.searchHeight)
             }
             .scrollIndicators(.hidden)

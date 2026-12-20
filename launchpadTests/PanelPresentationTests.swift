@@ -5,6 +5,24 @@ import XCTest
 
 @MainActor
 final class PanelPresentationTests: XCTestCase {
+    func testTypeToSearchLeavesCommandsNavigationAndEditingKeysAlone() throws {
+        func starts(_ text: String, flags: NSEvent.ModifierFlags = []) throws -> Bool {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, characters: text,
+                charactersIgnoringModifiers: text, isARepeat: false, keyCode: 0))
+            return LauncherKeyboard.startsSearch(event)
+        }
+        XCTAssertTrue(try starts("b"))
+        XCTAssertTrue(try starts("备"))
+        XCTAssertTrue(try starts("S", flags: .shift))
+        for value in ["", " ", "\t", "\r", "\u{7F}", "\u{F702}", "\u{F707}"] {
+            XCTAssertFalse(try starts(value))
+        }
+        for modifier in [NSEvent.ModifierFlags.command, .control, .option, .function] {
+            XCTAssertFalse(try starts("s", flags: modifier))
+        }
+    }
+
     func testIconLongPressConsumesMouseUpAndNextClickStillWorks() async throws {
         let geometry = GridGeometry.resolve(forPanel: CGSize(width: 846, height: 592))
         let app = AppItem(bundleIdentifier: "test.icon", displayName: "Test",
@@ -105,11 +123,17 @@ final class PanelPresentationTests: XCTestCase {
     }
 
     func testClearGlassFillsPanelWithoutAnUnderlyingFrostedMaterial() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let appearance = LauncherAppearance(defaults: defaults)
+        appearance.material = .liquid
         let content = NSView()
-        let panel = OrbitPadPanel(content: content)
+        let panel = OrbitPadPanel(content: content, backdrop: appearance)
         let shell = try XCTUnwrap(panel.contentView)
         typealias GlassHost = NSHostingView<LauncherBackdrop>
         let glass = try XCTUnwrap(shell.subviews.first as? GlassHost)
+        XCTAssertTrue(glass.rootView.appearance === appearance)
         let stage = try XCTUnwrap(content.superview)
         XCTAssertFalse(panel.isOpaque)
         XCTAssertFalse(shell is NSVisualEffectView)

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     static let minimumSize = CGSize(width: 740, height: 500)
-    static let defaultSize = CGSize(width: 846, height: 592)
+    static let defaultSize = CGSize(width: 846, height: 624)
 
     @ObservedObject var settings: AppSettings
     let actions: SettingsActions
@@ -196,6 +196,12 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 .fixedSize()
                 .accessibilityIdentifier("settings.iconSize")
+            }
+            SettingsDivider()
+            SettingsRow(text: settings.text(.showFrequentApps), symbol: "clock.arrow.circlepath", tint: .blue) {
+                Toggle(settings.text(.showFrequentApps), isOn: $settings.showFrequentApps)
+                    .toggleStyle(.switch).labelsHidden()
+                    .accessibilityIdentifier("settings.showFrequentApps")
             }
         }
 

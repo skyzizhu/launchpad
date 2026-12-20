@@ -8,7 +8,7 @@
 
 import Foundation
 
-struct LayoutState: Codable {
+struct LayoutState: Codable, Equatable {
     var version: Int
     var pages: [Page]
     var hiddenBundleIdentifiers: Set<String>

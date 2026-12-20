@@ -98,6 +98,9 @@ final class OrbitPadViewModel: ObservableObject {
         currentPage = 0
         isLoading = true
 
+        // Overlap saved-layout artwork with the directory scan. A clean
+        // install has no saved pages and starts as soon as the scan returns.
+        if !pages.isEmpty { IconCache.shared.preloadAsync(pages: pages, around: currentPage) }
         let snapshot = await catalog.scan(checking: pages)
         lastScan = .now
         latestSnapshot = snapshot
@@ -108,6 +111,7 @@ final class OrbitPadViewModel: ObservableObject {
         } else {
             merge(scan: snapshot)
         }
+        IconCache.shared.preloadAsync(pages: pages, around: currentPage)
         isLoading = false
         if refreshRequested { await refreshCatalog() }
     }
@@ -190,11 +194,13 @@ final class OrbitPadViewModel: ObservableObject {
         layout.pinnedAppIDs = pins
         let next = discovery.highlights(in: catalogById, pinnedIDs: pins ?? [])
         guard next != highlights else { return }
+        // The header requests visible shortcuts on demand. Eagerly queueing
+        // every pin here would give offscreen icons priority over the grid.
         highlights = next
-        IconCache.shared.preloadAsync(apps: next.pinned + next.recent + next.frequent)
     }
 
     func resetToDefaultLayout() async throws {
+        let original = layout
         let snapshot: AppCatalogSnapshot
         if let latestSnapshot {
             snapshot = latestSnapshot
@@ -203,13 +209,25 @@ final class OrbitPadViewModel: ObservableObject {
             latestSnapshot = snapshot
         }
 
+        // A failed reset must leave the current grid, pins and search intact.
+        // Persist one complete replacement before publishing it to SwiftUI.
+        var replacement = LayoutState.empty
+        replacement.pages = CatalogLayout.initialPages(from: snapshot, hidden: [], capacity: geometry.capacity)
+        guard layout == original, !hasActiveDrag else { throw CocoaError(.userCancelled) }
+        try await repository.saveImmediately(replacement)
+        guard layout == original, !hasActiveDrag else {
+            try await repository.saveImmediately(layout)
+            throw CocoaError(.userCancelled)
+        }
+        layout = replacement
         catalogById = snapshot.apps
-        layout = .empty
         deferredSnapshot = nil
         resetTransientState()
-        buildInitialLayout(from: snapshot)
-        try await repository.saveImmediately(layout)
+        pages = replacement.pages
         canSaveLayout = true
+        rebuildSearchIndex()
+        updateHighlights()
+        IconCache.shared.preloadAsync(pages: pages, around: currentPage)
     }
 
     // MARK: - Scan merge
@@ -233,8 +251,8 @@ final class OrbitPadViewModel: ObservableObject {
     }
 
     private func resetTransientState() {
-        pages = []
         currentPage = 0
+        firstVisibleIndex = 0
         searchQuery = ""
         searchResults = []
         isEditing = false
@@ -266,29 +284,13 @@ final class OrbitPadViewModel: ObservableObject {
 
     /// Only committed mutations write to disk. Paging alone is session state.
     private func commitLayout() {
-        rebuildSearchIndex()
+        let pagesChanged = layout.pages != pages
+        if pagesChanged || searchIndex == nil { rebuildSearchIndex() }
         updateHighlights()
-        guard layout.pages != pages else { return }
+        guard pagesChanged else { return }
         layout.pages = pages
         layout.lastSelectedPage = currentPage
         if canSaveLayout { repository.save(layout) }
-    }
-
-    /// Items worth warming for a page transition, ordered with the selected
-    /// page first so its artwork becomes available before its neighbors.
-    func pageItems(around page: Int, radius: Int = 1) -> [GridItem] {
-        guard !pages.isEmpty else { return [] }
-        let center = min(max(0, page), pages.count - 1)
-        var indices = [center]
-        if radius > 0 {
-            for distance in 1...radius {
-                let previous = center - distance
-                let next = center + distance
-                if pages.indices.contains(previous) { indices.append(previous) }
-                if pages.indices.contains(next) { indices.append(next) }
-            }
-        }
-        return indices.flatMap { pages[$0].items }
     }
 
     var selectedItem: GridItem? {
@@ -323,12 +325,32 @@ final class OrbitPadViewModel: ObservableObject {
         searchIndexTask?.cancel()
         let previous = searchIndex
         searchIndex = nil
-        if !searchQuery.isEmpty { updateSearch() }
+        // Keep unchanged matches visible while rebuilding. A removed app or
+        // a folder with different children must stop accepting clicks now.
+        if !searchResults.isEmpty {
+            var visible = Set<GridItem>()
+            for item in pages.lazy.flatMap(\.items) where !item.isVacant {
+                visible.insert(item)
+                for child in item.folder?.children ?? [] where !child.isHidden {
+                    visible.insert(.app(child))
+                }
+            }
+            replaceMatches(searchResults.filter(visible.contains))
+        }
         searchIndexTask = Task { [weak self, pages] in
             let index = await LauncherSearchIndex.prepare(pages: pages, reusing: previous)
             guard !Task.isCancelled, let self else { return }
             searchIndex = index
-            if !searchQuery.isEmpty { updateSearch() }
+            if !searchQuery.isEmpty { replaceMatches(index.results(for: searchQuery)) }
+        }
+    }
+
+    private func replaceMatches(_ matches: [GridItem]) {
+        // Publish empty results too, so the loading indicator can disappear.
+        let selectedID = selectedItem?.id
+        searchResults = matches
+        if let selectedID {
+            selection = matches.firstIndex { $0.id == selectedID }.map { IndexPath(item: $0, section: 0) }
         }
     }
 

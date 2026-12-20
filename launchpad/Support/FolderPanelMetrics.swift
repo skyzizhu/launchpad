@@ -32,6 +32,9 @@ struct FolderPanelMetrics: Equatable {
     static let editSize: CGFloat = 32
     static let editGap: CGFloat = 8
     static let closeSize: CGFloat = 36
+    var closeCenter: CGPoint {
+        CGPoint(x: panelRect.minX + Self.closeSize / 2, y: titleCenter.y)
+    }
     var titleCenter: CGPoint { CGPoint(x: panelRect.midX, y: max(20, panelRect.minY - 36)) }
     var titleRect: CGRect {
         CGRect(x: titleCenter.x - titleWidth / 2, y: titleCenter.y - 20, width: titleWidth, height: 40)

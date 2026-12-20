@@ -320,6 +320,9 @@ final class GridInteractionTests: XCTestCase {
                 let metrics = FolderPanelMetrics(size: size, itemCount: count)
                 let shell = metrics.shell(from: nil, progress: 1)
                 XCTAssertEqual(metrics.titleCenter, shell.titleCenter)
+                XCTAssertEqual(metrics.closeCenter.x - FolderPanelMetrics.closeSize / 2,
+                               metrics.panelRect.minX, accuracy: 0.001)
+                XCTAssertEqual(metrics.closeCenter.y, metrics.titleCenter.y)
                 XCTAssertEqual(metrics.titleRect.midX, metrics.panelRect.midX, accuracy: 0.001)
                 XCTAssertGreaterThanOrEqual(metrics.titleRect.minY, 0)
                 XCTAssertLessThan(metrics.titleRect.maxY, metrics.panelRect.minY)
