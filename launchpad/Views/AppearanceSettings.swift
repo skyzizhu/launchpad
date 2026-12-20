@@ -159,12 +159,7 @@ struct AppearanceSettings: View {
             }
         }
         if model.unavailable && !model.isImporting {
-            HStack(spacing: 12) {
-                Text(settings.text(model.authorizationURL == nil ? .wallpaperUnavailable : .wallpaperPermission))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            SettingsNotice(settings.text(model.authorizationURL == nil ? .wallpaperUnavailable : .wallpaperPermission)) {
                 if let url = model.authorizationURL {
                     Button(settings.text(.allowWallpaper)) {
                         Task { await grantAccess(to: url) }
@@ -173,7 +168,6 @@ struct AppearanceSettings: View {
                     .accessibilityIdentifier("settings.allowWallpaper")
                 }
             }
-            .padding(.leading, 52).padding(.trailing, 16).padding(.bottom, 14)
         }
     }
 

@@ -1,5 +1,14 @@
+import SwiftUI
 import XCTest
 @testable import OrbitPad
+
+private final class DockChangeProbe: NSObject, DockChangeListener {
+    let initial = XCTestExpectation(description: "Dock observer registered")
+
+    func dockShortcutChanged() {
+        initial.fulfill()
+    }
+}
 
 @MainActor
 final class DockShortcutTests: XCTestCase {
@@ -56,6 +65,48 @@ final class DockShortcutTests: XCTestCase {
         XCTAssertEqual(updated.first?["GUID"] as? Int, 27)
         XCTAssertEqual(shortcut.status(in: updated), .saved)
         XCTAssertNil((updated.first?["tile-data"] as? DockShortcut.Tile)?["book"])
+    }
+
+    func testVisibleBackgroundRowChecksDockWithoutReactivatingSettings() async throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = AppSettings(defaults: defaults)
+        settings.runInBackground = true
+        let store = DockShortcutStore()
+        let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 560, height: 220),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.ignoresMouseEvents = true
+        panel.alphaValue = 0
+        panel.contentView = NSHostingView(rootView: ScrollView {
+            DockShortcutSettings(settings: settings, store: store)
+        })
+        panel.orderBack(nil)
+        defer {
+            store.settingsWindowVisible = false
+            panel.orderOut(nil)
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertNil(store.status)
+        store.settingsWindowVisible = true
+        let deadline = ContinuousClock.now + .seconds(5)
+        while store.status == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertNotNil(store.status)
+        XCTAssertFalse(panel.isKeyWindow)
+    }
+
+    func testEmbeddedServiceSignalsWhenDockObservationStarts() async throws {
+        let receiver = DockChangeProbe()
+        let connection = LauncherHelperConnection.connection()
+        connection.exportedInterface = NSXPCInterface(with: DockChangeListener.self)
+        connection.exportedObject = receiver
+        connection.resume()
+        defer { connection.invalidate() }
+        let proxy = try XCTUnwrap(connection.remoteObjectProxy as? LauncherHelperProtocol)
+        proxy.observeDockShortcut()
+        await fulfillment(of: [receiver.initial], timeout: 4)
     }
 
     func testEmbeddedServiceChecksDockWithoutWritingOrPrompting() async throws {

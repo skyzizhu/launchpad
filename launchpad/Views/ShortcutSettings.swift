@@ -33,9 +33,9 @@ struct ShortcutSettings: View {
                 if recording {
                     caption(settings.text(.shortcutRequirement))
                 } else if settings.shortcutRejected || registrationFailed {
-                    warning(settings.text(.shortcutRegistrationUnavailable))
+                    SettingsNotice(settings.text(.shortcutRegistrationUnavailable))
                 } else if settings.shortcutHasLikelyConflict {
-                    warning(settings.text(.shortcutConflictWarning))
+                    SettingsNotice(settings.text(.shortcutConflictWarning))
                 }
             }
 
@@ -58,13 +58,8 @@ struct ShortcutSettings: View {
                     if settings.trackpadGesture != .disabled, !settings.hasSystemAppsGestureConflict,
                        settings.trackpadServiceStatus == .running || settings.trackpadServiceStatus == .receiving {
                         let active = settings.trackpadServiceStatus == .receiving
-                        HStack(spacing: 5) {
-                            Circle().fill(active ? Color.green : .secondary).frame(width: 7, height: 7)
-                            Text(settings.trackpadStatusText)
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityElement(children: .combine)
+                        SettingsStatus(text: settings.trackpadStatusText, kind: active ? .receiving : .listening,
+                                       identifier: "settings.trackpadStatus")
                     }
                     Button { showingGestureInfo.toggle() } label: {
                         Image(systemName: "info.circle")
@@ -100,19 +95,19 @@ struct ShortcutSettings: View {
                 if settings.trackpadGesture != .disabled {
                     caption(settings.text(.trackpadPinchBehavior))
                     if settings.hasSystemAppsGestureConflict {
-                        warning(settings.text(.systemAppsGestureConflictMessage))
-                        Button(settings.text(.openTrackpadSettings), action: settings.openTrackpadSettings)
-                            .buttonStyle(.link)
-                            .padding(.bottom, 14)
+                        SettingsNotice(settings.text(.systemAppsGestureConflictMessage)) {
+                            SettingsSystemLink(title: settings.text(.openTrackpadSettings), action: settings.openTrackpadSettings)
+                        }
                     } else if settings.trackpadServiceStatus == .unavailable || settings.trackpadServiceStatus == .failed {
-                        warning(settings.trackpadStatusText)
+                        SettingsNotice(settings.trackpadStatusText)
                     }
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: settings.trackpadGesture)
 
             SettingsGroup {
-                SettingsRow(text: settings.text(.hotCorner), symbol: "macwindow", tint: .teal) {
+                SettingsRow(text: settings.text(.hotCorner), symbol: "macwindow", tint: .teal,
+                            detail: settings.hotCorner == .disabled ? nil : settings.text(.hotCornerHint)) {
                     Picker(settings.text(.hotCorner), selection: $settings.hotCorner) {
                         ForEach(LauncherCorner.allCases, id: \.self) { corner in
                             Text(settings.text(corner.title)).tag(corner)
@@ -121,7 +116,6 @@ struct ShortcutSettings: View {
                     .fixedSize().labelsHidden()
                     .accessibilityIdentifier("settings.hotCorner")
                 }
-                if settings.hotCorner != .disabled { caption(settings.text(.hotCornerHint)) }
             }
         }
     }
@@ -164,24 +158,10 @@ struct ShortcutSettings: View {
     }
 
     private func caption(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 14)
-    }
-
-    private func warning(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill")
-            .font(.callout)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(10)
+        SettingsDescription(text: text)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.orange.opacity(0.12), in: .rect(cornerRadius: 10))
-            .padding(.horizontal, 14)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 14)
     }
 }
 

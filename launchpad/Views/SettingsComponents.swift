@@ -35,23 +35,184 @@ struct SettingsGroup<Content: View>: View {
     }
 }
 
-struct SettingsRow<Control: View>: View {
+struct SettingsDescription: View {
+    let text: String
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.primary.opacity(contrast == .increased ? 0.9 : 0.64))
+            .lineSpacing(2)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct SettingsBadge: ViewModifier {
+    let tint: Color
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        content
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(tint.opacity(scheme == .dark ? 0.13 : 0.09), in: shape)
+            .contentShape(shape)
+    }
+}
+
+struct SettingsStatus: View {
+    enum Kind { case complete, listening, receiving }
+    let text: String
+    let kind: Kind
+    let identifier: String
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let tint = kind == .listening ? Color.secondary :
+            (scheme == .dark ? Color.mint : Color(red: 0.03, green: 0.46, blue: 0.29))
+        HStack(spacing: 5) {
+            Image(systemName: kind == .complete ? "checkmark.circle.fill" : "circle.fill")
+                .font(.system(size: kind == .complete ? 11 : 6))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(text)
+                .foregroundStyle(contrast == .increased ? .primary : tint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .modifier(SettingsBadge(tint: tint))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+struct SettingsNotice<Action: View>: View {
+    let message: String
+    let action: Action
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    init(_ message: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
+        self.message = message
+        self.action = action()
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        let dark = scheme == .dark
+        let amber = dark ? Color(red: 1, green: 0.72, blue: 0.29) : Color(red: 0.90, green: 0.53, blue: 0.06)
+        let ink = dark ? Color(red: 1, green: 0.86, blue: 0.67) : Color(red: 0.43, green: 0.26, blue: 0.07)
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(dark ? Color.black.opacity(0.8) : .white, amber.gradient)
+                .frame(width: 18, height: 16)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(contrast == .increased ? Color.primary : ink)
+                    .lineSpacing(3)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                action
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(11)
+        .background {
+            shape.fill(LinearGradient(colors: [amber.opacity(dark ? 0.14 : 0.11),
+                                               amber.opacity(dark ? 0.085 : 0.055)],
+                                      startPoint: .leading, endPoint: .trailing))
+        }
+        .overlay {
+            if contrast == .increased {
+                shape.strokeBorder(ink.opacity(0.65)).allowsHitTesting(false)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 14)
+    }
+}
+
+struct SettingsSystemLink: View {
+    let title: String
+    var showsBackground = false
+    let action: () -> Void
+
+    private var label: some View {
+        HStack(spacing: 4) {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "arrow.up.forward")
+                .font(.system(size: 10, weight: .semibold))
+                .accessibilityHidden(true)
+        }
+    }
+
+    var body: some View {
+        if showsBackground {
+            Button(action: action) {
+                label.modifier(SettingsBadge(tint: .blue))
+                    .foregroundStyle(Color(nsColor: .linkColor))
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button(action: action) { label }
+                .buttonStyle(.link)
+                .font(.system(size: 12, weight: .medium))
+        }
+    }
+}
+
+struct SettingsRow<Accessory: View, Control: View>: View {
     let text: String
     let symbol: String
     let tint: Color
-    @ViewBuilder let control: () -> Control
+    let detail: String?
+    let accessory: Accessory
+    let control: Control
+
+    init(text: String, symbol: String, tint: Color, detail: String? = nil,
+         @ViewBuilder accessory: () -> Accessory = { EmptyView() },
+         @ViewBuilder control: () -> Control) {
+        self.text = text
+        self.symbol = symbol
+        self.tint = tint
+        self.detail = detail
+        self.accessory = accessory()
+        self.control = control()
+    }
+
+    private var title: some View {
+        Text(text)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(true)
+    }
 
     var body: some View {
-        HStack(spacing: 11) {
-            SettingsSymbol(name: symbol, tint: tint)
-            Text(text)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
-            Spacer(minLength: 1)
-            control().accessibilityLabel(text)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 11) {
+                SettingsSymbol(name: symbol, tint: tint)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 9) { title; accessory }
+                    VStack(alignment: .leading, spacing: 5) { title; accessory }
+                }
+                Spacer(minLength: 1)
+                control.accessibilityLabel(text)
+            }
+            if let detail {
+                SettingsDescription(text: detail)
+                    .padding(.leading, 36)
+            }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 9)
+        .padding(.vertical, detail == nil ? 9 : 13)
         .frame(minHeight: 55)
     }
 }

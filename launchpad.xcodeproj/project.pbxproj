@@ -10,9 +10,9 @@
 		2509DF731D3D84645A463828 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09753A8545914F7A5C82CD6 /* main.swift */; };
 		30F7CAD8BB22DCD577F88E8A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEE349F3C080CB9C8066DF91 /* Cocoa.framework */; };
 		442E7BC1BF8104E377F89A2D /* LaunchSpaceDockTilePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1A1452E1C718B46EC4C733 /* LaunchSpaceDockTilePlugin.swift */; };
+		49B92C03982540D6BD94FB36 /* TrashTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE9550F45D4D4D58A51829E4 /* TrashTarget.swift */; };
 		913F82254DDCA5C7BC5EC696 /* DockBadgeReader.xpc in Embed XPC Services */ = {isa = PBXBuildFile; fileRef = DEE5ADA98C195E5778A770F3 /* DockBadgeReader.xpc */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		AB76371B6904448A923CEBE9 /* DockShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EE4C9AB5B484D818A10B036 /* DockShortcut.swift */; };
-		49B92C03982540D6BD94FB36 /* TrashTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE9550F45D4D4D58A51829E4 /* TrashTarget.swift */; };
 		BC8D11430F0112DD291BA4A7 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AB0D520D64AABADCEBCE445B /* Cocoa.framework */; };
 		D274AE31FF54ADC094B538C8 /* LauncherHelperProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36FEBF5442F831FAA23FA0F8 /* LauncherHelperProtocol.swift */; };
 /* End PBXBuildFile section */
@@ -57,7 +57,6 @@
 
 /* Begin PBXFileReference section */
 		0EE4C9AB5B484D818A10B036 /* DockShortcut.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DockShortcut.swift; path = ../launchpad/Services/DockShortcut.swift; sourceTree = "<group>"; };
-		AE9550F45D4D4D58A51829E4 /* TrashTarget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TrashTarget.swift; path = ../launchpad/Services/TrashTarget.swift; sourceTree = "<group>"; };
 		3065DBFE3972B0204042965C /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		36FEBF5442F831FAA23FA0F8 /* LauncherHelperProtocol.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LauncherHelperProtocol.swift; path = ../launchpad/Services/LauncherHelperProtocol.swift; sourceTree = "<group>"; };
 		4A93AB821FA2C652E18E668C /* LaunchSpaceDockTile.docktileplugin */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LaunchSpaceDockTile.docktileplugin; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -66,6 +65,7 @@
 		6C8C98D22FF9422D00043C61 /* launchpadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = launchpadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6C8C98DC2FF9422D00043C61 /* launchpadUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = launchpadUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AB0D520D64AABADCEBCE445B /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		AE9550F45D4D4D58A51829E4 /* TrashTarget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TrashTarget.swift; path = ../launchpad/Services/TrashTarget.swift; sourceTree = "<group>"; };
 		B09753A8545914F7A5C82CD6 /* main.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		CEE349F3C080CB9C8066DF91 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
 		DA6DF06CB8CF7177811D2FEF /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -617,7 +617,7 @@
 				CODE_SIGN_ENTITLEMENTS = launchpad/LaunchSpace.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1.0.5;
+				CURRENT_PROJECT_VERSION = 1.0.6;
 				DEVELOPMENT_TEAM = 5X9FV29QBX;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_DEBUG_DYLIB = NO;
@@ -667,7 +667,7 @@
 				CODE_SIGN_ENTITLEMENTS = launchpad/LaunchSpace.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1.0.5;
+				CURRENT_PROJECT_VERSION = 1.0.6;
 				DEVELOPMENT_TEAM = 5X9FV29QBX;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_DEBUG_DYLIB = NO;

@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let appDirectoryMonitor = ApplicationDirectoryMonitor()
     private var statusItem: NSStatusItem?
     private var statusPressMonitor: Any?
-    private var statusPressIntent: StatusItemIntent?
+    private var statusInteraction = StatusItemInteraction()
     private var lastDismissalTime: TimeInterval = -.infinity
     private var iconSizeCancellable: AnyCancellable?
     private var settingsWindow: NSWindow?
@@ -212,7 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if panel.isVisible, panel.attachedSheet == nil {
             // Ending status-item tracking can deactivate LaunchSpace without
             // changing the user's foreground application.
-            if panel.isPresenting, let owner = panelMenuOwner,
+            if let owner = panelMenuOwner,
                owner.processIdentifier == NSWorkspace.shared.menuBarOwningApplication?.processIdentifier {
                 return
             }
@@ -247,7 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard panel.attachedSheet == nil else { return false }
         shouldAutomaticallyPresentOnLaunch = false
         let intent = DockReopenIntent.resolve(visible: panel.isVisible, closing: panel.isClosing,
-                                             pending: pendingMenuBarOwner != nil || pendingPresentAfterBootstrap,
+                                             pending: hasPendingPresentation,
                                              outsidePress: dismissalMonitor.consumeDockPress())
         switch intent {
         case .show:
@@ -349,26 +349,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusPressMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self, weak button] event in
             guard let self else { return event }
-            statusPressIntent = nil
-            if PanelDismissalMonitor.hitsStatusButton(event, button: button) {
-                statusPressIntent = statusIntent(for: event)
+            if PanelDismissalMonitor.hitsStatusItem(event, window: button?.window) {
+                statusInteraction.begin(at: event.timestamp, visible: panel.isVisible, closing: panel.isClosing,
+                                        pending: pendingMenuBarOwner != nil || pendingPresentAfterBootstrap,
+                                        lastDismissal: lastDismissalTime)
+            } else {
+                statusInteraction.cancelPress()
             }
             return event
         }
         statusItem = item
     }
 
-    private func statusIntent(for event: NSEvent) -> StatusItemIntent {
-        let handled = !PanelDismissalMonitor.shouldToggle(for: event, lastDismissal: lastDismissalTime)
-        return StatusItemIntent.resolve(visible: panel.isVisible, closing: panel.isClosing,
-                                        pending: pendingMenuBarOwner != nil || pendingPresentAfterBootstrap,
-                                        alreadyHandled: handled)
-    }
-
     private func removeStatusPressMonitor() {
         if let statusPressMonitor { NSEvent.removeMonitor(statusPressMonitor) }
         statusPressMonitor = nil
-        statusPressIntent = nil
+        statusInteraction = StatusItemInteraction()
     }
 
     private func updateStatusItemVisibility(_ isVisible: Bool) {
@@ -384,27 +380,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
-        let press = statusPressIntent
-        statusPressIntent = nil
         shouldAutomaticallyPresentOnLaunch = false
         guard let event = NSApp.currentEvent else { togglePanel(); return }
         if event.type != .rightMouseUp && !event.modifierFlags.contains(.control) {
-            // Accessibility actions can arrive without a local mouse-down.
-            let mouseClick = event.type == .leftMouseUp || event.type == .leftMouseDown
-            let intent = mouseClick ? press : nil
-            switch intent ?? statusIntent(for: event) {
+            // Keyboard and accessibility actions don't need a mouse press.
+            guard event.type == .leftMouseUp || event.type == .leftMouseDown else { togglePanel(); return }
+            let release = event.timestamp
+            switch statusInteraction.release(at: release) {
             case .open:
                 // Leave AppKit's button action before taking panel focus.
-                DispatchQueue.main.async { [weak self] in self?.presentPanel() }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, statusInteraction.consumeOpen(at: release) else { return }
+                    presentPanel()
+                }
             case .close:
                 pendingPresentAfterBootstrap = false
-                dismissPanel()
+                dismissPanel(statusRelease: release)
             case .ignore:
                 break
             }
             return
         }
 
+        statusInteraction.cancelPress()
         dismissPanel()
         let menu = NSMenu()
         menu.addItem(withTitle: settings.text(.openOrbitPad), action: #selector(presentPanel), keyEquivalent: "").target = self
@@ -443,6 +441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func showSettingsWindow() {
         dockReturnOwner = nil
         guard panel.attachedSheet == nil else { return }
+        statusInteraction.cancelOpen()
         shouldAutomaticallyPresentOnLaunch = false
         pendingPresentAfterBootstrap = false
         pendingMenuBarOwner = nil
@@ -494,8 +493,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         LauncherActivation.bringSettingsForward(window)
     }
 
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        DockShortcutStore.shared.settingsWindowVisible = window.occlusionState.contains(.visible)
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        DockShortcutStore.shared.settingsWindowVisible = false
         // Wait until orderOut finishes. A new Settings request takes precedence.
         DispatchQueue.main.async { [weak self] in
             guard let self, settingsWindow?.isVisible != true else { return }
@@ -573,8 +578,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private var hasPendingPresentation: Bool {
+        statusInteraction.hasQueuedOpen || pendingMenuBarOwner != nil || pendingPresentAfterBootstrap
+    }
+
     @objc func togglePanel() {
-        if pendingMenuBarOwner != nil || (panel.isVisible && !panel.isClosing) {
+        shouldAutomaticallyPresentOnLaunch = false
+        if hasPendingPresentation || (panel.isVisible && !panel.isClosing) {
+            pendingPresentAfterBootstrap = false
             dismissPanel()
         } else {
             presentPanel()
@@ -637,6 +648,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func preparePanel(on screen: NSScreen) {
+        hotCorner.synchronize()
         viewModel.updateHighlights()
         layoutPanel(on: screen)
         IconCache.shared.preloadAsync(pages: viewModel.pages, around: viewModel.currentPage)
@@ -677,9 +689,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func monitorPanelDismissal() {
-        dismissalMonitor.start(panel: panel, statusButton: statusItem?.button) { [weak self] in
-            self?.dismissPanel()
-        }
+        dismissalMonitor.start(panel: panel, statusButton: statusItem?.button,
+                               restoreFocus: { [weak self] in self?.focusVisiblePanel() },
+                               dismiss: { [weak self] in self?.dismissPanel() })
     }
 
     private func focusVisiblePanel() {
@@ -725,14 +737,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         layoutPanel(on: screen)
     }
 
-    func dismissPanel() {
+    func dismissPanel(statusRelease: TimeInterval? = nil) {
+        statusInteraction.cancelOpen()
         pendingMenuBarOwner = nil
         guard panel.isVisible, !panel.isClosing, panel.attachedSheet == nil else { return }
         if pinchDirection != nil {
             pinchDirection = nil
             ignorePinchUntilLift = true
         }
-        lastDismissalTime = ProcessInfo.processInfo.systemUptime
+        // AppKit may deliver a second physical press while the first release
+        // is still queued. Compare input times, not main-thread processing time.
+        lastDismissalTime = statusRelease ?? ProcessInfo.processInfo.systemUptime
+        hotCorner.synchronize()
         dismissalMonitor.stop()
         NotificationCenter.default.post(name: .orbitPadWillDismissPanel, object: nil)
         // Ordering out a nonactivating panel returns keyboard focus to macOS.
@@ -886,8 +902,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .sink { DockBadgeStore.shared.setEnabled($0) }
 
         hotCorner.onTrigger = { [weak self] in
-            guard let self, !panel.isVisible, !settingsPendingDismissal, NSApp.modalWindow == nil else { return }
-            presentPanel()
+            guard let self, !hasPendingPresentation, !settingsPendingDismissal, NSApp.modalWindow == nil,
+                  panel.attachedSheet == nil, pinchDirection == nil, !panel.exportingApplication else { return }
+            togglePanel()
         }
         cornerSubscription = settings.$hotCorner.removeDuplicates().sink { [weak self] in
             self?.hotCorner.configure($0)

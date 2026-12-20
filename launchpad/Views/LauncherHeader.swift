@@ -3,6 +3,7 @@ import SwiftUI
 extension EnvironmentValues {
     @Entry var newAppIDs: Set<String> = []
     @Entry var lightLauncherHeader = false
+    @Entry var desktopFrostHeader = false
 }
 
 struct AppPinButton: View {
@@ -124,12 +125,15 @@ struct LauncherHeader: View {
         .foregroundStyle(scheme == .light ? Color.white : Color.primary)
         .modifier(LauncherControlAppearance())
         .environment(\.lightLauncherHeader, scheme == .light)
+        .environment(\.desktopFrostHeader, material == .frosted && settings.launcherAppearance.background == .none
+                     && !reduceTransparency && contrast == .standard)
     }
 
     private var settingsButton: some View {
         Button(action: onOpenSettings) {
             Image(systemName: "gearshape")
                 .font(.system(size: 17, weight: .medium))
+                .modifier(HeaderLabelContrast())
                 .frame(width: LauncherLayout.searchHeight, height: LauncherLayout.searchHeight)
                 .contentShape(Circle())
         }
@@ -138,7 +142,7 @@ struct LauncherHeader: View {
             if clearGlass {
                 Circle().fill(.black.opacity(0.30))
             } else {
-                LauncherGlass(shape: Circle(), surface: .control)
+                HeaderControlBackground(shape: Circle())
             }
         }
         .glassEffect(clearGlass ? Glass.clear.interactive() : .identity, in: .circle)
@@ -199,6 +203,7 @@ struct LauncherHeader: View {
                 if showNames {
                     Text(app.displayName)
                         .font(.system(size: 12, weight: .medium))
+                        .modifier(HeaderLabelContrast())
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: 88, alignment: .leading)
@@ -227,6 +232,7 @@ struct LauncherHeader: View {
                 if showTitle {
                     Text(title)
                         .font(.system(size: 12, weight: .semibold))
+                        .modifier(HeaderLabelContrast())
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, 7)
@@ -237,7 +243,7 @@ struct LauncherHeader: View {
             }
             .padding(.horizontal, 4)
             .frame(height: LauncherLayout.searchHeight)
-            .background { LauncherGlass(shape: Capsule(), surface: .control) }
+            .background { HeaderControlBackground(shape: Capsule()) }
         }
     }
 
@@ -271,6 +277,7 @@ private struct PinnedStrip<Content: View>: View {
             if layout.showsPin {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 12, weight: .medium))
+                    .modifier(HeaderLabelContrast())
                     .frame(width: 24)
                     .help(title)
                     .accessibilityHidden(true)
@@ -305,7 +312,7 @@ private struct PinnedStrip<Content: View>: View {
         }
         .padding(.horizontal, 4)
         .frame(height: LauncherLayout.searchHeight)
-        .background { LauncherGlass(shape: Capsule(), surface: .control) }
+        .background { HeaderControlBackground(shape: Capsule()) }
         .contentShape(Capsule())
         .highPriorityGesture(
             DragGesture(minimumDistance: 4)

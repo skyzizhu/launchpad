@@ -13,6 +13,58 @@ enum StatusItemIntent {
     }
 }
 
+/// One physical press supplies at most one action. An open request counts as
+/// visible even while AppKit is still unwinding its menu bar tracking loop.
+struct StatusItemInteraction {
+    private var press: (time: TimeInterval, intent: StatusItemIntent)?
+    private var lastRelease: TimeInterval = -.infinity
+    private var queuedOpen: TimeInterval?
+
+    var hasQueuedOpen: Bool { queuedOpen != nil }
+
+    mutating func begin(at time: TimeInterval, visible: Bool, closing: Bool, pending: Bool,
+                        lastDismissal: TimeInterval) {
+        guard time > lastRelease, time != press?.time else { return }
+        press = (time, .resolve(visible: visible, closing: closing, pending: pending || hasQueuedOpen,
+                                alreadyHandled: time <= lastDismissal))
+    }
+
+    mutating func release(at time: TimeInterval) -> StatusItemIntent {
+        guard let press, time >= press.time else { return .ignore }
+        self.press = nil
+        lastRelease = time
+        if press.intent == .open { queuedOpen = time }
+        if press.intent == .close { queuedOpen = nil }
+        return press.intent
+    }
+
+    mutating func consumeOpen(at time: TimeInterval) -> Bool {
+        guard queuedOpen == time else { return false }
+        queuedOpen = nil
+        return true
+    }
+
+    mutating func cancelPress() { press = nil }
+    mutating func cancelOpen() { queuedOpen = nil }
+}
+
+/// Dock sends the reopen after mouse-up, sometimes after the entire fade.
+/// The session's left-down counter survives pointer motion, Dock magnification
+/// and a long press. A second physical click always has a new counter.
+struct DockPressTracker {
+    private var outsideDown: UInt32?
+
+    mutating func record(down: UInt32) {
+        outsideDown = down
+    }
+
+    mutating func consume(down: UInt32, secondsSinceRelease: TimeInterval) -> Bool {
+        defer { outsideDown = nil }
+        // Expire unrelated requests (e.g. opening from Finder) after release.
+        return outsideDown == down && secondsSinceRelease <= 0.5
+    }
+}
+
 enum DockReopenIntent {
     case show, hide, alreadyDismissing
 
@@ -43,7 +95,7 @@ final class PanelDismissalMonitor {
     private var global: Any?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var generation = 0
-    private var outsidePress: (time: TimeInterval, point: CGPoint)?
+    private var dockPress = DockPressTracker()
 
     private static let events: NSEvent.EventTypeMask = [
         .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel,
@@ -59,21 +111,25 @@ final class PanelDismissalMonitor {
             return event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0
         case .magnify, .rotate, .swipe:
             return event.phase.intersection([.mayBegin, .cancelled, .ended]).isEmpty
-        default:
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .smartMagnify:
             return true
+        default:
+            return false
         }
     }
 
-    // Menu bar events can be forwarded by another process. A focus or
-    // outside-click dismissal may have already handled this exact press.
-    static func shouldToggle(for event: NSEvent, lastDismissal: TimeInterval) -> Bool {
-        event.type != .leftMouseDown || event.timestamp > lastDismissal
-    }
-
-    static func hitsStatusButton(_ event: NSEvent, button: NSButton?) -> Bool {
-        guard event.type == .leftMouseDown, let button, let window = button.window else { return false }
-        let point = event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
-        return window.convertToScreen(button.convert(button.bounds, to: nil)).contains(point)
+    static func hitsStatusItem(_ event: NSEvent, window: NSWindow?) -> Bool {
+        guard event.type == .leftMouseDown, let window else { return false }
+        // AppKit forwards presses in the status item's padding to its button,
+        // even when the original down is outside the button's visual bounds.
+        if let target = event.window { return target === window }
+        // Global events have no local target and carry screen coordinates.
+        // The pointer can stop exactly on the screen's top edge. CGRect's
+        // half-open maxY would count that forwarded press as an outside click.
+        let point = event.locationInWindow
+        let frame = window.frame
+        return point.x >= frame.minX && point.x < frame.maxX &&
+               point.y > frame.minY && point.y <= frame.maxY
     }
 
     static func belongsToPanel(_ event: NSEvent, panel: OrbitPadPanel) -> Bool {
@@ -86,9 +142,10 @@ final class PanelDismissalMonitor {
         return panel.containsContentPoint(panel.convertPoint(fromScreen: event.locationInWindow))
     }
 
-    func start(panel: OrbitPadPanel, statusButton: NSStatusBarButton?, dismiss: @escaping @MainActor () -> Void) {
+    func start(panel: OrbitPadPanel, statusButton: NSStatusBarButton?,
+               restoreFocus: @escaping @MainActor () -> Void, dismiss: @escaping @MainActor () -> Void) {
         stop()
-        outsidePress = nil
+        dockPress = DockPressTracker()
         let token = generation
         let start = ProcessInfo.processInfo.systemUptime
         let close: @MainActor () -> Void = { [weak self, weak panel] in
@@ -106,29 +163,32 @@ final class PanelDismissalMonitor {
 
         local = NSEvent.addLocalMonitorForEvents(matching: Self.events) { [weak panel, weak statusButton] event in
             guard let panel, accepts(event) else { return event }
-            if Self.hitsStatusButton(event, button: statusButton) { return event }
+            if Self.hitsStatusItem(event, window: statusButton?.window) { return event }
             if !Self.belongsToPanel(event, panel: panel) { close() }
             return event
         }
         global = NSEvent.addGlobalMonitorForEvents(matching: Self.events) { [weak self, weak statusButton] event in
             guard let self, generation == token, accepts(event),
-                  !Self.hitsStatusButton(event, button: statusButton) else { return }
+                  !Self.hitsStatusItem(event, window: statusButton?.window) else { return }
             if event.type == .leftMouseDown {
-                outsidePress = (event.timestamp, event.locationInWindow)
+                dockPress.record(down: CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown))
             }
             close()
         }
 
-        observe(NSWindow.didResignKeyNotification, object: panel) { [weak panel] in
+        observe(NSWindow.didResignKeyNotification, object: panel) { [weak self, weak panel] in
             // Allow AppKit to attach a sheet or finish a transient focus change.
             Task { @MainActor in
-                guard let panel, !panel.isKeyWindow, panel.attachedSheet == nil,
-                      NSApp.keyWindow?.parent !== panel else { return }
-                // Menu tracking can briefly leave the app without a key
-                // window. The presentation completion rechecks keyboard focus.
-                // Outside input, Space and application switches still dismiss.
-                if panel.isPresenting && NSApp.keyWindow == nil { return }
-                close()
+                guard self?.generation == token, let panel, !panel.isKeyWindow,
+                      panel.attachedSheet == nil else { return }
+                // A nonactivating panel can lose key status without any outside
+                // input. Only a real replacement window confirms a focus switch.
+                if let next = NSApp.keyWindow, next !== panel {
+                    if next.parent !== panel && next.sheetParent !== panel { close() }
+                } else if !panel.isPresenting, NSApp.modalWindow == nil,
+                          panel.containsContentPoint(panel.mouseLocationOutsideOfEventStream) {
+                    restoreFocus()
+                }
             }
         }
         observe(NSWorkspace.activeSpaceDidChangeNotification,
@@ -149,11 +209,10 @@ final class PanelDismissalMonitor {
     // Clicking our Dock tile can deliver both an external down event and
     // a reopen request. Only consume the request from the very same click.
     func consumeDockPress() -> Bool {
-        defer { outsidePress = nil }
-        guard let press = outsidePress,
-              ProcessInfo.processInfo.systemUptime - press.time <= NSEvent.doubleClickInterval else { return false }
-        let point = NSEvent.mouseLocation
-        return hypot(press.point.x - point.x, press.point.y - point.y) <= 8
+        dockPress.consume(
+            down: CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown),
+            secondsSinceRelease: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseUp)
+        )
     }
 
     private func observe(_ name: Notification.Name, object: AnyObject? = nil,

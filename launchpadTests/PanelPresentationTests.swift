@@ -162,6 +162,24 @@ final class PanelPresentationTests: XCTestCase {
         XCTAssertTrue(try searchEnabled())
     }
 
+    func testDockReopenAfterFadeMatchesThePressEvenIfPointerMoved() {
+        var tracker = DockPressTracker()
+        tracker.record(down: 42)
+        // The down closed the panel, which finished fading before mouse-up.
+        let samePress = tracker.consume(down: 42, secondsSinceRelease: 0.092)
+        XCTAssertEqual(DockReopenIntent.resolve(visible: false, closing: false, pending: false,
+                                               outsidePress: samePress), .alreadyDismissing)
+        XCTAssertFalse(tracker.consume(down: 42, secondsSinceRelease: 0.1))
+    }
+
+    func testFreshClickAndUnrelatedReopenAreNotConsumedAsTheOutsideClick() {
+        var tracker = DockPressTracker()
+        tracker.record(down: 42)
+        XCTAssertFalse(tracker.consume(down: 43, secondsSinceRelease: 0.001))
+        tracker.record(down: 44)
+        XCTAssertFalse(tracker.consume(down: 44, secondsSinceRelease: 2))
+    }
+
     func testDockClickCannotReverseAnOutsidePressOrInFlightDismissal() {
         XCTAssertEqual(DockReopenIntent.resolve(visible: true, closing: false, pending: false, outsidePress: false), .hide)
         XCTAssertEqual(DockReopenIntent.resolve(visible: true, closing: true, pending: false, outsidePress: false), .alreadyDismissing)
@@ -303,10 +321,8 @@ final class PanelPresentationTests: XCTestCase {
     }
 
     func testMenuBarPressIsHandledOnceEvenWhenFocusChangedFirst() throws {
-        let window = NSPanel(contentRect: CGRect(x: 350, y: 650, width: 72, height: 30),
+        let window = NSPanel(contentRect: CGRect(x: 350, y: 650, width: 38, height: 30),
                              styleMask: [.borderless], backing: .buffered, defer: false)
-        let button = NSButton(frame: CGRect(x: 8, y: 0, width: 24, height: 24))
-        window.contentView?.addSubview(button)
         func press(_ window: NSWindow?, _ point: CGPoint, _ time: TimeInterval) throws -> NSEvent {
             try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
                                             timestamp: time, windowNumber: window?.windowNumber ?? 0,
@@ -315,12 +331,81 @@ final class PanelPresentationTests: XCTestCase {
         let pt = CGPoint(x: 20, y: 12)
         let local = try press(window, pt, 10)
         let forwarded = try press(nil, window.convertPoint(toScreen: pt), 10)
-        XCTAssertTrue(PanelDismissalMonitor.hitsStatusButton(local, button: button))
-        XCTAssertTrue(PanelDismissalMonitor.hitsStatusButton(forwarded, button: button))
-        XCTAssertFalse(PanelDismissalMonitor.hitsStatusButton(try press(window, .zero, 10), button: button))
-        XCTAssertTrue(PanelDismissalMonitor.shouldToggle(for: local, lastDismissal: 9))
-        XCTAssertFalse(PanelDismissalMonitor.shouldToggle(for: forwarded, lastDismissal: 10.005))
-        XCTAssertTrue(PanelDismissalMonitor.shouldToggle(for: try press(window, pt, 10.02), lastDismissal: 10.005))
+        XCTAssertTrue(PanelDismissalMonitor.hitsStatusItem(local, window: window))
+        XCTAssertTrue(PanelDismissalMonitor.hitsStatusItem(forwarded, window: window))
+        XCTAssertFalse(PanelDismissalMonitor.hitsStatusItem(try press(nil, .zero, 10), window: window))
+        var input = StatusItemInteraction()
+        input.begin(at: forwarded.timestamp, visible: true, closing: true, pending: false, lastDismissal: 10.005)
+        XCTAssertEqual(input.release(at: 10.01), .ignore)
+        input.begin(at: 10.02, visible: true, closing: true, pending: false, lastDismissal: 10.005)
+        XCTAssertEqual(input.release(at: 10.03), .open)
+    }
+
+    func testStatusReleaseCannotToggleTwiceOrConsumeANewerPress() {
+        var input = StatusItemInteraction()
+        input.begin(at: 1, visible: true, closing: false, pending: false, lastDismissal: 0)
+        input.begin(at: 1, visible: false, closing: false, pending: false, lastDismissal: 0)
+        XCTAssertEqual(input.release(at: 1.01), .close)
+        XCTAssertEqual(input.release(at: 1.01), .ignore)
+        input.begin(at: 1.02, visible: true, closing: true, pending: false, lastDismissal: 1.01)
+        XCTAssertEqual(input.release(at: 1.01), .ignore)
+        XCTAssertEqual(input.release(at: 1.03), .open)
+        XCTAssertEqual(input.release(at: 1.04), .ignore)
+        XCTAssertTrue(input.consumeOpen(at: 1.03))
+        XCTAssertFalse(input.consumeOpen(at: 1.03))
+    }
+
+    func testStatusClickCanCancelQueuedOpenBeforePresentation() {
+        var input = StatusItemInteraction()
+        func click(_ time: TimeInterval) -> StatusItemIntent {
+            input.begin(at: time, visible: false, closing: false, pending: false, lastDismissal: 0)
+            return input.release(at: time + 0.01)
+        }
+        XCTAssertEqual(click(1), .open)
+        XCTAssertEqual(click(2), .close)
+        XCTAssertFalse(input.hasQueuedOpen)
+        XCTAssertEqual(click(3), .open)
+        XCTAssertFalse(input.consumeOpen(at: 1.01))
+        XCTAssertTrue(input.consumeOpen(at: 3.01))
+        XCTAssertEqual(click(4), .open)
+        input.cancelOpen()
+        XCTAssertFalse(input.consumeOpen(at: 4.01))
+        input.begin(at: 5, visible: true, closing: false, pending: false, lastDismissal: 0)
+        input.cancelPress()
+        XCTAssertEqual(input.release(at: 5.01), .ignore)
+    }
+
+    func testStatusItemPaddingAndAdjacentMenuItems() throws {
+        let frame = CGRect(x: -350, y: 650, width: 38, height: 30)
+        let item = NSPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let neighbor = NSPanel(contentRect: frame.offsetBy(dx: frame.width, dy: 0),
+                               styleMask: [.borderless], backing: .buffered, defer: false)
+        func hit(_ target: NSWindow?, _ point: CGPoint, type: NSEvent.EventType = .leftMouseDown) throws -> Bool {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                                       timestamp: 10, windowNumber: target?.windowNumber ?? 0,
+                                                       context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            return PanelDismissalMonitor.hitsStatusItem(event, window: item)
+        }
+        // The 22 × 22 glyph button is inset by 8 horizontally and 4 vertically.
+        for point in [CGPoint(x: 3, y: 15), CGPoint(x: 35, y: 15),
+                      CGPoint(x: 19, y: 2), CGPoint(x: 19, y: 28)] {
+            XCTAssertTrue(try hit(item, point))
+            XCTAssertTrue(try hit(nil, item.convertPoint(toScreen: point)))
+        }
+        XCTAssertFalse(try hit(neighbor, CGPoint(x: 3, y: 15)))
+        XCTAssertTrue(try hit(nil, CGPoint(x: item.frame.midX, y: item.frame.maxY)))
+        XCTAssertFalse(try hit(nil, CGPoint(x: item.frame.maxX, y: item.frame.maxY)))
+        XCTAssertFalse(try hit(nil, CGPoint(x: item.frame.maxX + 1, y: item.frame.midY)))
+        XCTAssertFalse(try hit(nil, CGPoint(x: item.frame.minX - 1, y: item.frame.midY)))
+        XCTAssertFalse(try hit(item, CGPoint(x: 3, y: 15), type: .rightMouseDown))
+        XCTAssertFalse(try hit(item, CGPoint(x: 3, y: 15), type: .leftMouseUp))
+    }
+
+    func testPointerMovementCannotCountAsOutsideInput() throws {
+        let move = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .mouseMoved, location: .zero, modifierFlags: [], timestamp: 123,
+            windowNumber: 0, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+        XCTAssertFalse(PanelDismissalMonitor.isIntentional(move, since: 120))
     }
 
     func testScrollMomentumAndEmptyScrollDoNotDismiss() throws {

@@ -64,6 +64,7 @@ struct SearchBarView: View {
             }
         }
         .font(.system(size: 16))
+        .modifier(HeaderLabelContrast())
         .padding(.leading, 15)
         .padding(.trailing, 8)
         .frame(maxWidth: 390)

@@ -5,7 +5,13 @@ protocol LauncherHelperProtocol {
     /// Fixed operation only. Clients cannot choose the process or AX attribute.
     func read(prompt: Bool, includeLabels: Bool, reply: @escaping ([String: String], Int) -> Void)
     func shortcut(action: Int, reply: @escaping (Int) -> Void)
+    func observeDockShortcut()
     func recycleApplication(_ target: Data, reply: @escaping (Int) -> Void)
+}
+
+@objc(LaunchSpaceDockChangeListener)
+protocol DockChangeListener {
+    func dockShortcutChanged()
 }
 
 enum DockBadgeStatus: Int {

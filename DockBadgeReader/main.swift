@@ -42,11 +42,18 @@ final class LauncherHelper: NSObject, NSXPCListenerDelegate, LauncherHelperProto
         }
     }
 
+    func observeDockShortcut() {
+        guard let connection = NSXPCConnection.current(), connection.invalidationHandler == nil,
+              let observer = DockPreferencesObserver(connection: connection) else { return }
+        connection.invalidationHandler = { observer.stop() }
+    }
+
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         // A bundled service listener does not own a connection until resume.
         // Verify each incoming connection before exporting the reader.
         connection.setCodeSigningRequirement("anchor apple generic and identifier \"com.iashes.launchpad\" and certificate leaf[subject.OU] = \"5X9FV29QBX\"")
         connection.exportedInterface = NSXPCInterface(with: LauncherHelperProtocol.self)
+        connection.remoteObjectInterface = NSXPCInterface(with: DockChangeListener.self)
         connection.exportedObject = self
         connection.resume()
         return true
@@ -86,6 +93,33 @@ final class LauncherHelper: NSObject, NSXPCListenerDelegate, LauncherHelperProto
     private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
         var result: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, key as CFString, &result) == .success ? result : nil
+    }
+}
+
+/// Observe only while the settings row has a live subscription. Never send
+/// Dock contents to the app: a change just invalidates its last status read.
+private final class DockPreferencesObserver: NSObject {
+    private let preferences: UserDefaults
+    private weak var connection: NSXPCConnection?
+
+    init?(connection: NSXPCConnection) {
+        guard let preferences = UserDefaults(suiteName: DockPreferences.domain as String) else { return nil }
+        self.preferences = preferences
+        self.connection = connection
+        super.init()
+        // The initial callback closes the race between the first status read
+        // and installing the subscription.
+        preferences.addObserver(self, forKeyPath: DockPreferences.key as String, options: .initial, context: nil)
+    }
+
+    func stop() {
+        preferences.removeObserver(self, forKeyPath: DockPreferences.key as String)
+    }
+
+    override func observeValue(forKeyPath keyPath: String?, of object: Any?,
+                               change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        let listener = connection?.remoteObjectProxyWithErrorHandler { _ in } as? DockChangeListener
+        listener?.dockShortcutChanged()
     }
 }
 

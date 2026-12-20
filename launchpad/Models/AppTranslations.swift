@@ -391,7 +391,7 @@ extension AppSettings {
             .english: "Run in Background", .french: "Exécuter en arrière-plan", .german: "Im Hintergrund ausführen", .spanish: "Ejecutar en segundo plano", .arabic: "التشغيل في الخلفية"
         ],
         .backgroundModeHint: [
-            .simplifiedChinese: "隐藏程序坞中的运行圆点和 ⌘Tab 中的图标。首次启用时自动将 LaunchSpace 添加到程序坞。",
+            .simplifiedChinese: "隐藏程序坞中的运行指示点和 ⌘Tab 中的图标。首次开启时自动加入程序坞。",
             .traditionalChinese: "隱藏 Dock 的執行指示點和 ⌘Tab 中的圖示。首次啟用時會自動將 LaunchSpace 加入 Dock。",
             .japanese: "Dock の起動中の印と ⌘Tab のアイコンを非表示にします。初回のみ LaunchSpace を Dock に自動追加します。",
             .korean: "Dock의 실행 표시와 ⌘Tab의 아이콘을 숨깁니다. 처음 켤 때 LaunchSpace를 Dock에 자동으로 추가합니다.",
@@ -577,15 +577,15 @@ extension AppSettings {
             .arabic: "زاوية نشطة"
         ],
         .hotCornerHint: [
-            .simplifiedChinese: "将指针移到所选屏幕角落并稍作停留，即可打开启动台。",
-            .traditionalChinese: "將指標移至所選螢幕角落並稍作停留，即可開啟啟動台。",
-            .japanese: "選択した画面の隅にポインタを少し置くと開きます。",
-            .korean: "선택한 화면 모서리에 포인터를 잠시 두면 열립니다.",
-            .english: "Pause the pointer in the selected corner of any display to open LaunchSpace.",
-            .french: "Laissez le pointeur dans le coin choisi d’un écran pour ouvrir LaunchSpace.",
-            .german: "Bewege den Zeiger kurz in die gewählte Ecke eines Bildschirms, um LaunchSpace zu öffnen.",
-            .spanish: "Deja el puntero un momento en esa esquina de cualquier pantalla para abrir LaunchSpace.",
-            .arabic: "أبقِ المؤشر لحظة في الزاوية المحددة لأي شاشة لفتح LaunchSpace."
+            .simplifiedChinese: "将指针移到所选角落并稍作停留即可打开启动台，移开后再次停留即可收起。",
+            .traditionalChinese: "將指標移至所選角落並稍作停留即可開啟啟動台，移開後再次停留即可收起。",
+            .japanese: "選択した画面の隅にポインタを少し置くと開きます。一度離して同じ隅に戻すと閉じます。",
+            .korean: "선택한 화면 모서리에 포인터를 잠시 두면 열립니다. 포인터를 옮겼다가 다시 모서리에 두면 닫힙니다.",
+            .english: "Pause in the selected corner of any display to open LaunchSpace. Move away and pause there again to hide it.",
+            .french: "Laissez le pointeur dans le coin choisi d’un écran pour ouvrir LaunchSpace. Éloignez-le puis revenez dans ce coin pour masquer LaunchSpace.",
+            .german: "Halte den Zeiger kurz in der gewählten Bildschirmecke, um LaunchSpace zu öffnen. Bewege ihn weg und wieder zurück, um LaunchSpace auszublenden.",
+            .spanish: "Deja el puntero un momento en la esquina elegida de cualquier pantalla para abrir LaunchSpace. Aléjalo y vuelve a esa esquina para ocultarlo.",
+            .arabic: "أبقِ المؤشر لحظة في الزاوية المحددة لأي شاشة لفتح LaunchSpace. أبعده ثم أعده إلى الزاوية للحظة لإخفاء LaunchSpace."
         ],
         .topLeft: [
             .simplifiedChinese: "左上角",
@@ -643,7 +643,7 @@ extension AppSettings {
             .arabic: "إظهار شارات Dock"
         ],
         .dockBadgeHint: [
-            .simplifiedChinese: "需要辅助功能权限。仅同步程序坞中应用的角标，不读取通知内容。",
+            .simplifiedChinese: "需要辅助功能权限。仅同步程序坞角标，不读取通知内容。",
             .traditionalChinese: "需要輔助使用權限。僅同步 Dock 中 App 的標記，不讀取通知內容。",
             .japanese: "アクセシビリティの許可が必要です。Dock のバッジのみを同期し、通知の内容は読みません。",
             .korean: "손쉬운 사용 권한이 필요합니다. Dock 배지만 동기화하며 알림 내용은 읽지 않습니다.",
@@ -676,7 +676,7 @@ extension AppSettings {
             .arabic: "شارات Dock غير متاحة"
         ],
         .trackpadPinchBehavior: [
-            .simplifiedChinese: "向内捏合打开，向外张开收起。松手前反向滑动可取消。",
+            .simplifiedChinese: "捏合手指打开启动台，张开手指收起。抬手前反向滑动即可取消。",
             .traditionalChinese: "向內捏合開啟，向外張開收起。放開前反向滑動可取消。",
             .japanese: "ピンチインで開き、ピンチアウトで閉じます。指を離す前に戻すとキャンセルできます。",
             .korean: "오므리면 열리고 펼치면 닫힙니다. 손을 떼기 전에 반대로 움직이면 취소됩니다.",

@@ -24,6 +24,23 @@ enum LauncherCorner: String, CaseIterable {
     }
 }
 
+/// A corner is armed by leaving its release area, never by a screen refresh
+/// or a change in launcher visibility while the pointer is still there.
+struct HotCornerVisit {
+    private var heldFrame: CGRect?
+
+    mutating func synchronize(_ corner: LauncherCorner, at point: CGPoint, screens: [CGRect]) {
+        let previous = heldFrame
+        heldFrame = screens.first { corner.contains(point, in: $0, distance: $0 == previous ? 18 : 3) }
+    }
+
+    mutating func candidate(_ corner: LauncherCorner, at point: CGPoint, screens: [CGRect]) -> CGRect? {
+        if let heldFrame, corner.contains(point, in: heldFrame, distance: 18) { return nil }
+        heldFrame = nil
+        return screens.first { corner.contains(point, in: $0, distance: 3) }
+    }
+}
+
 @MainActor
 final class HotCornerMonitor {
     var onTrigger: (() -> Void)?
@@ -31,14 +48,18 @@ final class HotCornerMonitor {
     private var local: Any?
     private var global: Any?
     private var dwell: Task<Void, Never>?
-    private var latchedFrame: CGRect?
+    private var visit = HotCornerVisit()
     private var frames: [CGRect] = []
 
     func updateScreens() {
+        frames = NSScreen.screens.map(\.frame)
+        synchronize()
+    }
+
+    func synchronize() {
         dwell?.cancel()
         dwell = nil
-        latchedFrame = nil
-        frames = NSScreen.screens.map(\.frame)
+        visit.synchronize(corner, at: NSEvent.mouseLocation, screens: frames)
     }
 
     func configure(_ next: LauncherCorner) {
@@ -60,13 +81,8 @@ final class HotCornerMonitor {
     }
 
     private func moved() {
-        let point = NSEvent.mouseLocation
-        if let frame = latchedFrame {
-            if corner.contains(point, in: frame, distance: 18) { return }
-            latchedFrame = nil
-        }
         guard NSEvent.pressedMouseButtons == 0,
-              let frame = frames.first(where: { corner.contains(point, in: $0, distance: 3) }) else {
+              let frame = visit.candidate(corner, at: NSEvent.mouseLocation, screens: frames) else {
             dwell?.cancel()
             dwell = nil
             return
@@ -76,9 +92,10 @@ final class HotCornerMonitor {
             do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
             guard let self else { return }
             dwell = nil
+            let point = NSEvent.mouseLocation
             guard NSEvent.pressedMouseButtons == 0,
-                  corner.contains(NSEvent.mouseLocation, in: frame, distance: 3) else { return }
-            latchedFrame = frame
+                  corner.contains(point, in: frame, distance: 3) else { return }
+            visit.synchronize(corner, at: point, screens: frames)
             onTrigger?()
         }
     }

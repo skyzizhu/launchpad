@@ -66,6 +66,19 @@ final class DMGIntegrationTests: XCTestCase {
         }
     }
 
+    func testHotCornerRequiresFreshEntryAfterPresentationAndScreenRefresh() {
+        let frame = CGRect(x: -1440, y: 0, width: 1440, height: 900)
+        let inside = CGPoint(x: -1439, y: 899)
+        var visit = HotCornerVisit()
+        XCTAssertEqual(visit.candidate(.topLeft, at: inside, screens: [frame]), frame)
+        visit.synchronize(.topLeft, at: inside, screens: [frame])
+        XCTAssertNil(visit.candidate(.topLeft, at: CGPoint(x: -1438, y: 898), screens: [frame]))
+        visit.synchronize(.topLeft, at: CGPoint(x: -1430, y: 890), screens: [frame])
+        XCTAssertNil(visit.candidate(.topLeft, at: inside, screens: [frame]))
+        XCTAssertNil(visit.candidate(.topLeft, at: CGPoint(x: -1400, y: 850), screens: [frame]))
+        XCTAssertEqual(visit.candidate(.topLeft, at: inside, screens: [frame]), frame)
+    }
+
     func testOptionalFeaturesAndGestureSettingsRoundTrip() throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

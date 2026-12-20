@@ -231,21 +231,7 @@ struct SettingsView: View {
                     .toggleStyle(.switch).labelsHidden()
             }
             SettingsDivider()
-            SettingsRow(text: settings.text(.backgroundMode), symbol: "macwindow", tint: .indigo) {
-                Toggle(settings.text(.backgroundMode), isOn: $settings.runInBackground)
-                    .toggleStyle(.switch).labelsHidden()
-                    .accessibilityIdentifier("settings.runInBackground")
-                    .accessibilityHint(settings.text(.backgroundModeHint))
-            }
-            Text(settings.text(.backgroundModeHint))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 52).padding(.trailing, 16).padding(.bottom, 14)
-            if settings.runInBackground {
-                DockShortcutSettings(settings: settings)
-            }
+            DockShortcutSettings(settings: settings)
             if settings.runInBackground && !settings.showMenuBarIcon {
                 SettingsDivider()
                 SettingsActionRow(text: settings.text(.quit), symbol: "power", tint: .gray, accessory: nil) {
@@ -278,44 +264,13 @@ struct SettingsView: View {
         switch settings.launchAtLoginState {
         case .enabled, .disabled: EmptyView()
         case .requiresApproval:
-            notice(settings.text(.launchAtLoginRequiresApproval))
-            systemLink(.openLoginItemsSettings, action: settings.openLoginItemsSettings)
+            SettingsNotice(settings.text(.launchAtLoginRequiresApproval)) {
+                SettingsSystemLink(title: settings.text(.openLoginItemsSettings), action: settings.openLoginItemsSettings)
+            }
         case .unavailable:
-            notice([settings.text(.launchAtLoginUnavailable), settings.launchAtLoginError].compactMap { $0 }.joined(separator: "\n"))
+            let messages = [settings.text(.launchAtLoginUnavailable), settings.launchAtLoginError]
+            SettingsNotice(messages.compactMap { $0 }.joined(separator: "\n"))
         }
-    }
-
-    private func systemLink(_ key: AppSettings.TextKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Text(settings.text(key))
-                Image(systemName: "arrow.up.forward").font(.system(size: 10, weight: .semibold))
-            }
-        }
-        .buttonStyle(.link)
-        .font(.system(size: 12, weight: .medium))
-        .padding(.leading, 52)
-        .padding(.trailing, 16)
-        .padding(.bottom, 15)
-    }
-
-    private func notice(_ message: String, title: String? = nil) -> some View {
-        HStack(alignment: .top, spacing: 9) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 4) {
-                if let title { Text(title).fontWeight(.semibold) }
-                Text(message).textSelection(.enabled)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 12))
-        .lineSpacing(2)
-        .padding(12)
-        .background(.orange.opacity(0.10), in: .rect(cornerRadius: 10))
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
     }
 
     // MARK: - Layout

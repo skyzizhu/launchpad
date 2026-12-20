@@ -41,35 +41,32 @@ struct DockBadgeSettings: View {
     private let status = DockBadgeStore.shared
 
     var body: some View {
-        SettingsRow(text: settings.text(.showDockBadges), symbol: "app.badge", tint: .red) {
+        SettingsRow(text: settings.text(.showDockBadges), symbol: "app.badge", tint: .red,
+                    detail: settings.text(.dockBadgeHint)) {
             Toggle(settings.text(.showDockBadges), isOn: $settings.showDockBadges)
                 .toggleStyle(.switch).labelsHidden()
                 .accessibilityIdentifier("settings.showDockBadges")
         }
-        VStack(alignment: .leading, spacing: 6) {
-            Text(settings.text(.dockBadgeHint))
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if settings.showDockBadges && status.badgeStatus == .permissionRequired {
-                Button(settings.text(.badgePermission)) {
-                    status.checkPermission(prompt: true)
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-                .buttonStyle(.link)
-            } else if settings.showDockBadges && status.badgeStatus == .unavailable {
-                Text(settings.text(.badgeUnavailable)).font(.callout).foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 52).padding(.trailing, 16).padding(.bottom, 14)
         .onAppear { status.checkPermission() }
         .onChange(of: settings.showDockBadges) { _, enabled in
             if enabled { DispatchQueue.main.async { status.checkPermission() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             status.checkPermission()
+        }
+
+        if settings.showDockBadges {
+            if status.badgeStatus == .permissionRequired {
+                SettingsSystemLink(title: settings.text(.badgePermission)) {
+                    status.checkPermission(prompt: true)
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .padding(.leading, 52).padding(.trailing, 16).padding(.bottom, 14)
+            } else if status.badgeStatus == .unavailable {
+                SettingsNotice(settings.text(.badgeUnavailable))
+            }
         }
     }
 }
