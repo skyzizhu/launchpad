@@ -457,7 +457,7 @@ extension AppSettings {
             .arabic: "انقل LaunchSpace إلى مجلد التطبيقات وافتحه من هناك."
         ],
         .dockManualHint: [
-            .simplifiedChinese: "无法自动添加时，可以从访达将 LaunchSpace 拖到程序坞。",
+            .simplifiedChinese: "若图标未显示，请从 Finder 将 LaunchSpace 拖到程序坞。",
             .traditionalChinese: "若無法自動加入，請從 Finder 將 LaunchSpace 拖到 Dock。",
             .japanese: "自動追加できない場合は、Finder から LaunchSpace を Dock にドラッグしてください。",
             .korean: "자동으로 추가되지 않으면 Finder에서 LaunchSpace를 Dock으로 드래그하세요.",
@@ -466,17 +466,6 @@ extension AppSettings {
             .german: "Falls das Symbol fehlt, ziehe LaunchSpace aus dem Finder ins Dock.",
             .spanish: "Si falta el icono, arrastra LaunchSpace desde el Finder al Dock.",
             .arabic: "إذا لم تظهر الأيقونة، فاسحب LaunchSpace من فايندر إلى Dock."
-        ],
-        .dockSavedHint: [
-            .simplifiedChinese: "快捷方式已保存。若图标未显示，请在下次登录后查看。",
-            .traditionalChinese: "捷徑已儲存。若圖示未顯示，請於下次登入後查看。",
-            .japanese: "ショートカットを保存しました。アイコンが表示されない場合は、次回のログイン後にご確認ください。",
-            .korean: "바로가기를 저장했습니다. 아이콘이 보이지 않으면 다음 로그인 후 확인하세요.",
-            .english: "Shortcut saved. If the icon is missing, check again after your next login.",
-            .french: "Raccourci enregistré. Si l’icône manque, vérifiez à la prochaine ouverture de session.",
-            .german: "Verknüpfung gespeichert. Falls das Symbol fehlt, prüfe es nach der nächsten Anmeldung erneut.",
-            .spanish: "Acceso directo guardado. Si no ves el icono, compruébalo al volver a iniciar sesión.",
-            .arabic: "تم حفظ الاختصار. إذا لم تظهر الأيقونة، فتحقق منها عند تسجيل الدخول التالي."
         ],
         .launchAtLoginRequiresApproval: [
             .simplifiedChinese: "需要在系统设置中允许 LaunchSpace", .traditionalChinese: "需要在系統設定中允許 LaunchSpace", .japanese: "システム設定で LaunchSpace の許可が必要です", .korean: "시스템 설정에서 LaunchSpace를 허용해야 합니다",

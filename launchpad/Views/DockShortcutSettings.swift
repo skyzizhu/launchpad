@@ -1,6 +1,11 @@
 import Combine
 import SwiftUI
 
+extension DockShortcutStatus {
+    // A saved preference alone doesn't guarantee a visible Dock icon.
+    var showsFinderShortcut: Bool { self != .pinned }
+}
+
 struct DockShortcutSettings: View {
     @ObservedObject var settings: AppSettings
     @Environment(\.appearsActive) private var active
@@ -16,17 +21,14 @@ struct DockShortcutSettings: View {
     }
 
     @ViewBuilder private var backgroundAccessory: some View {
-        if !store.busy {
-            switch store.status {
-            case .pinned:
-                SettingsStatus(text: settings.text(.addedToDock), kind: .complete, identifier: "settings.dockPinned")
-            case .available, .otherCopy, .needsInstall, .unavailable:
+        if let status = store.status, !store.busy {
+            if status.showsFinderShortcut {
                 SettingsSystemLink(title: settings.text(.showInFinder), showsBackground: true) {
                     LauncherService.showInFinder(Bundle.main.bundleURL)
                 }
                 .accessibilityIdentifier("settings.showInFinder")
-            case .saved, nil:
-                EmptyView()
+            } else {
+                SettingsStatus(text: settings.text(.addedToDock), kind: .complete, identifier: "settings.dockPinned")
             }
         }
     }
@@ -77,7 +79,7 @@ struct DockShortcutSettings: View {
     @ViewBuilder private var shortcutActions: some View {
         switch store.status {
         case .saved:
-            Label(settings.text(.dockSavedHint), systemImage: "clock")
+            Label(settings.text(.dockManualHint), systemImage: "info.circle")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, 52).padding(.trailing, 16).padding(.bottom, 14)

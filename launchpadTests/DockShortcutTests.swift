@@ -50,6 +50,18 @@ final class DockShortcutTests: XCTestCase {
         XCTAssertTrue(PropertyListSerialization.propertyList(result, isValidFor: .binary))
     }
 
+    func testFinderRemainsAvailableUntilDockConfirmsTheCurrentCopy() throws {
+        let shortcut = DockShortcut(app: app)
+        let saved = try XCTUnwrap(shortcut.updating([], action: .add)?.first)
+        let pinned: DockShortcut.Tile = ["tile-data": [
+            "file-data": ["_CFURLString": app.absoluteString], "book": Data([1])] as DockShortcut.Tile]
+        XCTAssertTrue(shortcut.status(in: [saved]).showsFinderShortcut)
+        XCTAssertTrue(shortcut.status(in: []).showsFinderShortcut)
+        for tiles in [[pinned], [saved, pinned], [pinned, saved]] {
+            XCTAssertFalse(shortcut.status(in: tiles).showsFinderShortcut)
+        }
+    }
+
     func testOtherCopyRequiresExplicitReplacementAndKeepsPosition() throws {
         let shortcut = DockShortcut(app: app)
         let other: DockShortcut.Tile = ["tile-type": "file-tile", "GUID": 27, "tile-data": [

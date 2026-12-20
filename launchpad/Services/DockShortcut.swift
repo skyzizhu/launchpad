@@ -35,11 +35,14 @@ struct DockShortcut {
 
     func status(in tiles: [Tile], fixed: [Tile] = []) -> DockShortcutStatus {
         if fixed.contains(where: matchesPath) { return .pinned }
-        if let tile = tiles.first(where: matchesPath) {
-            // Our minimal tile has no bookmark. Dock normally supplies it when
-            // processing the list. A preference readback alone only confirms a save.
-            return (tile["tile-data"] as? Tile)?["book"] == nil ? .saved : .pinned
+        // A manual drag can supply a bookmarked tile alongside our earlier
+        // saved entry. Prefer confirmation for this path regardless of order.
+        var saved = false
+        for tile in tiles where matchesPath(tile) {
+            if (tile["tile-data"] as? Tile)?["book"] != nil { return .pinned }
+            saved = true
         }
+        if saved { return .saved }
         if fixed.contains(where: matchesID) { return .unavailable }
         let copies = tiles.filter(matchesID)
         guard copies.count <= 1 else { return .unavailable }

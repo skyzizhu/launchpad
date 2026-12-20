@@ -126,7 +126,7 @@ extension AppSettings {
         case showMenuBarIcon
         case backgroundMode
         case backgroundModeHint
-        case addToDock, addedToDock, dockSavedHint, replaceDockCopy, otherDockCopy, dockInstallHint, dockManualHint
+        case addToDock, addedToDock, replaceDockCopy, otherDockCopy, dockInstallHint, dockManualHint
         case showFrequentApps
         case launchAtLoginRequiresApproval
         case launchAtLoginUnavailable
