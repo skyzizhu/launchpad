@@ -35,6 +35,10 @@ final class GridDragOperation {
     @ObservationIgnored private var anchor: CGPoint?
     @ObservationIgnored private(set) var springTarget: String?
 
+    var isInSourceGrid: Bool {
+        page == sourcePage && springTarget == nil && ejectedID == nil
+    }
+
     init(item: GridItem, pages: [Page], page: Int, folder: FolderItem? = nil,
          vertical: Bool = false, capacity: Int = 35) {
         self.item = item

@@ -69,18 +69,11 @@ extension OrbitPadRootView {
         Task {
             defer { actions.movingToTrash = false }
             do {
-                try await request.perform {
-                    guard isPresented, let window = NSApp.windows.first(where: {
-                        $0 is OrbitPadPanel && $0.isVisible
-                    }) else { throw CocoaError(.userCancelled) }
-                    return try await request.selectBundle(in: window, settings: settings)
-                } recycle: { url in
-                    try await viewModel.trash(app) { _ in try await LauncherService.moveToTrash(url) }
-                }
+                try await viewModel.trash(request)
             } catch CocoaError.userCancelled {
                 return
             } catch {
-                let message = TrashRequest.needsAccess(error)
+                let message = TrashTarget.needsAccess(error)
                     ? settings.format(.trashFinderFallback, app.displayName) : error.localizedDescription
                 actions.trashError = (app, message)
             }

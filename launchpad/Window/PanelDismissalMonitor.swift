@@ -1,5 +1,18 @@
 import AppKit
 
+/// Capture the intent before tracking the status button. AppKit may hand
+/// focus back to the previous application between the press and release.
+enum StatusItemIntent {
+    case open, close, ignore
+
+    static func resolve(visible: Bool, closing: Bool, pending: Bool,
+                        alreadyHandled: Bool) -> Self {
+        if alreadyHandled { return .ignore }
+        if pending || (visible && !closing) { return .close }
+        return .open
+    }
+}
+
 enum DockReopenIntent {
     case show, hide, alreadyDismissing
 
@@ -84,14 +97,21 @@ final class PanelDismissalMonitor {
             dismiss()
         }
 
+        // The same pinch can produce magnify/scroll events in the previous
+        // application while the preview intentionally leaves it key.
+        func accepts(_ event: NSEvent) -> Bool {
+            guard Self.isIntentional(event, since: start) else { return false }
+            return !panel.isTrackingPinch || [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type)
+        }
+
         local = NSEvent.addLocalMonitorForEvents(matching: Self.events) { [weak panel, weak statusButton] event in
-            guard let panel, Self.isIntentional(event, since: start) else { return event }
+            guard let panel, accepts(event) else { return event }
             if Self.hitsStatusButton(event, button: statusButton) { return event }
             if !Self.belongsToPanel(event, panel: panel) { close() }
             return event
         }
         global = NSEvent.addGlobalMonitorForEvents(matching: Self.events) { [weak self, weak statusButton] event in
-            guard let self, generation == token, Self.isIntentional(event, since: start),
+            guard let self, generation == token, accepts(event),
                   !Self.hitsStatusButton(event, button: statusButton) else { return }
             if event.type == .leftMouseDown {
                 outsidePress = (event.timestamp, event.locationInWindow)
@@ -104,6 +124,10 @@ final class PanelDismissalMonitor {
             Task { @MainActor in
                 guard let panel, !panel.isKeyWindow, panel.attachedSheet == nil,
                       NSApp.keyWindow?.parent !== panel else { return }
+                // Menu tracking can briefly leave the app without a key
+                // window. The presentation completion rechecks keyboard focus.
+                // Outside input, Space and application switches still dismiss.
+                if panel.isPresenting && NSApp.keyWindow == nil { return }
                 close()
             }
         }

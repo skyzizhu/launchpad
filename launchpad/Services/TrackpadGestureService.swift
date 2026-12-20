@@ -15,10 +15,19 @@ import Synchronization
 
 enum TrackpadGesturePreset: String, CaseIterable, Identifiable, Sendable {
     case disabled
+    case threeFingerPinch
     case fourFingerPinch
     case fiveFingerPinch
 
     var id: String { rawValue }
+    var fingerCount: Int {
+        switch self {
+        case .disabled: 0
+        case .threeFingerPinch: 3
+        case .fourFingerPinch: 4
+        case .fiveFingerPinch: 5
+        }
+    }
 }
 
 enum TrackpadGestureAction: Equatable, Sendable {
@@ -47,7 +56,7 @@ enum SystemTrackpadGesturePreferences {
 
     private static func preferenceKey(for preset: TrackpadGesturePreset) -> String? {
         switch preset {
-        case .disabled: return nil
+        case .disabled, .threeFingerPinch: return nil
         case .fourFingerPinch: return fourFingerAppsPinchKey
         case .fiveFingerPinch: return fiveFingerAppsPinchKey
         }
@@ -73,7 +82,7 @@ final class TrackpadGestureService {
 
     static let shared = TrackpadGestureService()
 
-    var onAction: ((TrackpadGestureAction) -> Void)?
+    var onMotion: ((PinchMotion?) -> Void)?
     var onStatusChange: ((Status) -> Void)?
 
     nonisolated private static let recognition = Mutex(TrackpadFrameRouter())
@@ -92,6 +101,7 @@ final class TrackpadGestureService {
     func start(preset: TrackpadGesturePreset) {
         reconnect?.cancel()
         reconnect = nil
+        onMotion?(nil)
         activePreset = preset
         Self.recognition.withLock { $0.configure(.disabled, devices: []) }
         stopDevices()
@@ -128,7 +138,7 @@ final class TrackpadGestureService {
         devices = trackpads.filter { device in
             functions.registerFrameCallback(device, orbitPadTrackpadFrameCallback)
             guard functions.startDevice(device, 0) == 0 else {
-                functions.unregisterFrameCallback?(device, orbitPadTrackpadFrameCallback)
+                functions.unregisterFrameCallback(device, orbitPadTrackpadFrameCallback)
                 return false
             }
             return true
@@ -189,41 +199,22 @@ final class TrackpadGestureService {
     ) {
         guard let device, (0...16).contains(count), timestamp.isFinite else { return }
         let deviceAddress = UInt(bitPattern: device)
-        var samples: [TrackpadTouchSample] = []
-        samples.reserveCapacity(count)
-
-        if let touches, count > 0 {
-            let typedTouches = touches.assumingMemoryBound(to: MTTouch.self)
-            for index in 0..<count {
-                let touch = typedTouches[index]
-                guard touch.state == 3 || touch.state == 4 else { continue }
-                samples.append(
-                    TrackpadTouchSample(
-                        id: touch.fingerID,
-                        x: touch.normalizedVector.position.x,
-                        y: touch.normalizedVector.position.y
-                    )
-                )
-            }
-        }
+        let typedTouches = touches?.assumingMemoryBound(to: MTTouch.self)
 
         // No per-frame queue backlog. Never call AppKit or device APIs under the lock.
-        let result = recognition.withLock { router -> (generation: UInt, action: TrackpadGestureAction?)? in
-            let hadTouch = router.receivedTouch
-            let action = router.consume(device: deviceAddress, samples: samples, timestamp: timestamp)?.action
-            // Report the first valid contact once per connection. Ordinary
-            // motion after that stays entirely off the main actor.
-            guard action != nil || (!hadTouch && router.receivedTouch) else { return nil }
-            return (router.generation, action)
-        }
-        guard let result else { return }
-        Task { @MainActor in
-            guard recognition.withLock({ $0.generation }) == result.generation else { return }
-            if let action = result.action {
-                shared.onAction?(action)
-            } else {
-                shared.publish(.receiving)
+        let generation = recognition.withLock { router -> UInt? in
+            _ = router.consume(device: deviceAddress, timestamp: timestamp, count: count) { index in
+                guard let touch = typedTouches?[index], touch.state == 3 || touch.state == 4 else { return nil }
+                let point = touch.normalizedVector.position
+                return TrackpadTouchSample(id: touch.fingerID, x: point.x, y: point.y)
             }
+            return router.scheduleDelivery()
+        }
+        guard let generation else { return }
+        Task { @MainActor in
+            guard let delivery = recognition.withLock({ $0.takeDelivery(generation: generation) }) else { return }
+            if delivery.contact { shared.publish(.receiving) }
+            if let motion = delivery.motion { shared.onMotion?(motion) }
         }
     }
 
@@ -235,7 +226,7 @@ final class TrackpadGestureService {
         }
         for device in devices {
             _ = functions.stopDevice(device)
-            functions.unregisterFrameCallback?(device, orbitPadTrackpadFrameCallback)
+            functions.unregisterFrameCallback(device, orbitPadTrackpadFrameCallback)
         }
         devices = []
         retainedDeviceList = nil
@@ -251,6 +242,8 @@ final class TrackpadGestureService {
             "MTDeviceCreateList", in: handle
         ), let registerFrameCallback: MTRegisterFrameCallbackFunction = symbol(
             "MTRegisterContactFrameCallback", in: handle
+        ), let unregister: MTUnregisterFrameCallbackFunction = symbol(
+            "MTUnregisterContactFrameCallback", in: handle
         ), let startDevice: MTDeviceStartFunction = symbol(
             "MTDeviceStart", in: handle
         ), let stopDevice: MTDeviceStopFunction = symbol(
@@ -260,9 +253,6 @@ final class TrackpadGestureService {
             return false
         }
 
-        let unregister: MTUnregisterFrameCallbackFunction? = symbol(
-            "MTUnregisterContactFrameCallback", in: handle
-        )
         frameworkHandle = handle
         functions = MultitouchFunctions(
             createDeviceList: createDeviceList,
@@ -343,7 +333,7 @@ private struct MultitouchFunctions {
     let createDeviceList: MTDeviceCreateListFunction
     let familyID: (@convention(c) (MTDeviceRef, UnsafeMutablePointer<Int32>) -> Int32)?
     let registerFrameCallback: MTRegisterFrameCallbackFunction
-    let unregisterFrameCallback: MTUnregisterFrameCallbackFunction?
+    let unregisterFrameCallback: MTUnregisterFrameCallbackFunction
     let startDevice: MTDeviceStartFunction
     let stopDevice: MTDeviceStopFunction
 }

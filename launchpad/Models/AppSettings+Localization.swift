@@ -124,6 +124,9 @@ extension AppSettings {
         case languageSystem
         case launchAtLogin
         case showMenuBarIcon
+        case backgroundMode
+        case backgroundModeHint
+        case addToDock, addedToDock, dockSavedHint, replaceDockCopy, otherDockCopy, dockInstallHint, dockManualHint
         case showFrequentApps
         case launchAtLoginRequiresApproval
         case launchAtLoginUnavailable
@@ -137,6 +140,9 @@ extension AppSettings {
         case shortcutRegistrationUnavailable
         case pageNavigationShortcut
         case trackpadGesture
+        case hotCorner, hotCornerHint, topLeft, topRight, bottomLeft, bottomRight
+        case showDockBadges, dockBadgeHint, badgePermission, badgeUnavailable
+        case trackpadThumbTwoFingers
         case trackpadOff
         case trackpadThumbThreeFingers
         case trackpadThumbFourFingers
@@ -190,7 +196,6 @@ extension AppSettings {
         case moveToTrash
         case cancel
         case moveToTrashMessage
-        case trashGrantPrompt
         case trashFinderFallback
         case unableToMoveToTrash
         case ok
@@ -242,6 +247,7 @@ extension AppSettings {
     func title(for gesture: TrackpadGesturePreset) -> String {
         switch gesture {
         case .disabled: return text(.trackpadOff)
+        case .threeFingerPinch: return text(.trackpadThumbTwoFingers)
         case .fourFingerPinch: return text(.trackpadThumbThreeFingers)
         case .fiveFingerPinch: return text(.trackpadThumbFourFingers)
         }

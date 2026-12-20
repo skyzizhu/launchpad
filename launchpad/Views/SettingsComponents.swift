@@ -66,7 +66,7 @@ struct SettingsActionRow: View {
     let text: String
     let symbol: String
     var tint: Color = .accentColor
-    var accessory: String = "chevron.forward"
+    var accessory: String? = "chevron.forward"
     var destructive = false
     let action: () -> Void
     @State private var hovered = false
@@ -80,10 +80,12 @@ struct SettingsActionRow: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Image(systemName: accessory)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+                if let accessory {
+                    Image(systemName: accessory)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
@@ -146,6 +148,7 @@ struct SettingsPreviewChoice<Preview: View>: View {
                     Text(title)
                         .font(.system(size: 13, weight: selected ? .semibold : .regular))
                         .lineLimit(2)
+                        .minimumScaleFactor(0.86)
                         .multilineTextAlignment(.center)
                 }
             }

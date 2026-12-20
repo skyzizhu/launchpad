@@ -472,16 +472,22 @@ final class OrbitPadViewModel: ObservableObject {
         }
     }
 
-    func trash(_ app: AppItem,
-               recycle: @MainActor (URL) async throws -> Void = LauncherService.moveToTrash) async throws {
+    func trash(_ request: TrashRequest,
+               recycle: @MainActor (TrashTarget) async throws -> Void = LauncherService.moveToTrash) async throws {
+        let app = request.app
         guard !app.isSystemApp else { throw LauncherError.trashForbiddenSystem(app.bundleURL) }
         // A rescan can replace the app while its confirmation sheet is open.
         guard let current = catalogById[app.id], !current.isHidden, !current.isSystemApp,
-              current.bundleURL == app.bundleURL, !app.isMissing else {
+              current.bundleURL == app.bundleURL, request.target.matches(current.bundleURL) else {
             throw LauncherError.trashFailed(app.bundleURL)
         }
-        try await recycle(app.bundleURL)
+        try await recycle(request.target)
         if let replacement = catalogById[app.id], replacement.bundleURL != app.bundleURL { return }
+        if !app.isMissing, !request.target.matches(app.bundleURL) {
+            // An updater installed another copy before the helper replied.
+            await refreshCatalog()
+            return
+        }
         // An older in-flight scan may still contain the just-trashed bundle.
         removalRevision += 1
         deferredSnapshot = nil

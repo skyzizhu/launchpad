@@ -1,9 +1,50 @@
 import SwiftUI
 
 extension OrbitPadRootView {
+    func exportDraggedApplication(_ event: NSEvent) {
+        guard isPresented, !gridDragSession.cancelled,
+              let operation = gridDragSession.operation, let app = operation.item.app,
+              let panel = event.window as? OrbitPadPanel else { return }
+        let size = viewModel.openFolder == nil ? viewModel.geometry.iconSize : folderMetrics.iconSize
+        let view = panel.stage
+        let point = view.convert(event.locationInWindow, from: nil)
+        gridDragSession.move(to: CGPoint(x: point.x, y: view.bounds.height - point.y))
+        let center = CGPoint(x: gridDragSession.position.x, y: view.bounds.height - gridDragSession.position.y)
+        guard let item = ApplicationDrag.item(for: app, center: center, size: size) else { return }
+
+        gridDragSession.isExporting = true
+        updateDestination()
+        view.beginExport { event in
+            guard gridDragSession.operation === operation else { return }
+            switch event {
+            case .systemImageReady:
+                gridDragSession.usingSystemImage = true
+            case .move(let point):
+                moveLiftedItem(to: point)
+            case .leave:
+                // Stop edge paging, folder hover and auto-scroll while outside.
+                moveLiftedItem(to: CGPoint(x: -1, y: -1))
+            case .drop(let point):
+                finishDrag(at: point)
+                resetPointerRoute()
+            case .end:
+                // A successful external drop and Escape both leave the layout intact.
+                cancelDrag()
+                resetPointerRoute()
+            }
+        }
+        let session = view.beginDraggingSession(with: [item], event: event, source: panel)
+        session.animatesToStartingPositionsOnCancelOrFail = false
+    }
+
     func endPointer() {
-        if gridDragSession.isDragging { cancelDrag() }
+        guard !gridDragSession.isExporting else { return }
+        if gridDragSession.isDragging { cancelDrag(returnToOrigin: true) }
         if pagerInteraction.pointerRoute == .paging { finishPage(distance: 0, velocity: 0, width: pageWidth) }
+        resetPointerRoute()
+    }
+
+    private func resetPointerRoute() {
         pagerInteraction.pointerRoute = .undecided
         gridDragSession.cancelled = false
         endPan()
@@ -20,7 +61,8 @@ extension OrbitPadRootView {
                 // A drag that starts in the header belongs to its controls,
                 // even if the pointer subsequently crosses into the grid.
                 guard viewModel.openFolder != nil || value.startLocation.y >= gridTop || gridDragSession.isDragging else { return }
-                guard isPresented, !actions.isLaunching, !gridDragSession.cancelled, !viewModel.isRenamingFolder,
+                guard isPresented, !actions.isLaunching, !gridDragSession.isExporting,
+                      !gridDragSession.cancelled, !viewModel.isRenamingFolder,
                       !actions.hasAlert, !actions.movingToTrash else { return }
                 if !gridDragSession.isDragging && pagerInteraction.pointerRoute == .undecided {
                     beginPointer(at: value.startLocation, translation: value.translation)
@@ -34,6 +76,7 @@ extension OrbitPadRootView {
                 }
             }
             .onEnded { value in
+                guard !gridDragSession.isExporting else { return }
                 defer {
                     pagerInteraction.pointerRoute = .undecided
                     endPan()
@@ -217,9 +260,16 @@ extension OrbitPadRootView {
         updateDestination(releasing: true)
         if drag.destination == .eject { handleDragCue(.exit) }
         guard let placement = operation.placement(for: drag.destination, armed: drag.appearance.armed),
-              viewModel.endDrag(operation, placement: placement) else { cancelDrag(); return }
+              viewModel.endDrag(operation, placement: placement) else { cancelDrag(returnToOrigin: true); return }
         drag.endProjection()
         resetPaging()
+        landDraggedItem(operation)
+    }
+
+    /// Resolve the landing slot only after the preview has been removed.
+    /// Until landing completes the grid keeps a transparent placeholder.
+    private func landDraggedItem(_ operation: GridDragOperation) {
+        let drag = gridDragSession
         if let folder = viewModel.openFolder, let app = operation.item.app,
            let index = folder.children.firstIndex(where: { $0.id == app.id }) {
             let metrics = folderMetrics
@@ -258,12 +308,17 @@ extension OrbitPadRootView {
         return true
     }
 
-    func cancelDrag() {
+    func cancelDrag(returnToOrigin: Bool = false) {
         let drag = gridDragSession
         guard let operation = drag.operation else {
             if drag.landing { drag.finish() }
             return
         }
+        let returnInPlace = drag.cancelProjection(
+            allowReturn: returnToOrigin && isPresented && !reduceMotion
+                && !pagerInteraction.isPaging && panelBounds.contains(drag.position),
+            homeOffset: homeScroll.offset, folderOffset: folderScroll.offset
+        )
         if operation.springTarget != nil {
             forceCloseFolderState()
         }
@@ -274,9 +329,9 @@ extension OrbitPadRootView {
             homeScroll.scroll(to: drag.sourceHomeOffset)
         }
         if pointerActive { drag.cancelled = true }
-        drag.finish()
         viewModel.endDrag(operation, placement: nil)
         resetPaging()
+        if returnInPlace { landDraggedItem(operation) }
         markItemInteraction()
     }
 }

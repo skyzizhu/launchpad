@@ -102,6 +102,14 @@ LaunchSpace scans these locations asynchronously:
 
 In **Settings → Shortcuts & Gestures**, click the shortcut field and press the desired combination. Escape cancels recording and Delete clears the shortcut. Use the arrow keycaps to preview navigation. Keyboard shortcuts use the public Carbon hot-key registration API and do not require Accessibility or Input Monitoring permission. macOS or another app may already own a selected shortcut; in that case, choose another combination.
 
+### Gestures and Dock settings in the DMG edition
+
+- Choose a three-, four- or five-finger pinch under Shortcuts & Gestures. The default is thumb plus three fingers. Pinch to open, spread to close, or reverse before lifting to cancel. The previous app keeps keyboard focus during the opening preview.
+- Hot Corner is off by default. Select a corner and pause there for about 0.18 seconds on any display. Choose a corner unused by macOS.
+- Run in Background is on by default. On its first background launch from /Applications or ~/Applications, LaunchSpace tries to add a shortcut at the end of the Dock’s app section. Removing it prevents automatic re-adding. Use Settings → General → Run in Background to add it again or switch a pinned copy to this installation. If the Dock hasn't refreshed yet, check after your next login.
+- You can enable Dock badges in General settings. Badges are off by default and only mirror labels available in the Dock. Follow the Accessibility prompt to allow this feature. Other features work without it.
+- Keep DockBadgeReader.xpc embedded in the app. Sign it with the same team before signing the main app for distribution. This component runs outside the main app’s sandbox. The service and host check each other’s signing team and identifier.
+
 ## App Organization
 
 - Horizontal paging is the initial default. Each launch starts on page one. Reopening the panel during the same session keeps the current page.
@@ -109,7 +117,8 @@ In **Settings → Shortcuts & Gestures**, click the shortcut field and press the
 - Drop an app onto a folder to add it, or hold until the folder opens and choose an insertion point.
 - Reorder apps inside a folder or drag an app outside its bounds. Release there or pause and continue dragging on the home grid.
 - In horizontal mode, hold near either side to turn pages. The right edge of the last home page can create a new page. In vertical mode, hold near the top or bottom to scroll.
-- Press Escape or release outside the launcher to cancel. Empty temporary pages are discarded.
+- Drag an app out of LaunchSpace and drop it in the apps section of the Dock to pin it. The launcher layout stays unchanged. Press Escape to cancel. Empty temporary pages are discarded.
+- Press and hold a removable app, click the red button and confirm to move it to the Trash. If macOS denies the move, you can reveal the app in Finder.
 - Rename a folder by clicking the pencil beside its title.
 - Initial layouts group apps from the same directory and include CoreServices tools in Utilities.
 - Refreshes only group new apps. Existing loose apps keep their slots and folders keep their names and child order.

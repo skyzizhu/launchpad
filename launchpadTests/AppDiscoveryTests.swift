@@ -18,6 +18,33 @@ final class AppDiscoveryTests: XCTestCase {
         return CatalogGrouping.refresh(saved, from: scan, capacity: capacity, hidden: [], excluded: []).pages
     }
 
+    @MainActor
+    func testHeaderRenditionsFollowDisplayScaleAndKeepGridArtwork() async throws {
+        let cache = IconCache.shared
+        let item = AppItem(bundleIdentifier: "com.apple.calculator", displayName: "Calculator",
+                           bundleURL: URL(filePath: "/System/Applications/Calculator.app"), isSystemApp: true)
+        // Snapshot representations can report the screen's backing size
+        // for both scales. Inspect the underlying raster instead.
+        func width(_ image: NSImage) -> Int {
+            image.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width ?? 0
+        }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while ContinuousClock.now < deadline {
+            let one = cache.shortcutIcon(for: item, displayScale: 1)
+            let two = cache.shortcutIcon(for: item, displayScale: 2)
+            if width(one) == 32, width(two) == 64 {
+                XCTAssertEqual(one.size.width, 32)
+                XCTAssertEqual(two.size.width, 32)
+                XCTAssertTrue(one === cache.shortcutIcon(for: item, displayScale: 1))
+                XCTAssertTrue(two === cache.shortcutIcon(for: item, displayScale: 2))
+                XCTAssertGreaterThanOrEqual(width(cache.appIcon(for: item)), 160)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Missing 1x or 2x shortcut rendition")
+    }
+
     func testDuplicateScanEntriesOnlyDiscoverAndAppendAnAppOnce() {
         let a = app("A"), b = app("B")
         let scan = AppCatalogSnapshot(apps: [a.id: a, b.id: b], ordered: [a, b, b, a], orderedFolders: [])

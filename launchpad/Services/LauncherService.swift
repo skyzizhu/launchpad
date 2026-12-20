@@ -7,7 +7,6 @@
 
 import AppKit
 import Foundation
-import UniformTypeIdentifiers
 
 enum LauncherError: LocalizedError {
     case launchFailed(URL, underlying: String)
@@ -52,96 +51,43 @@ struct LauncherService {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
-    /// Check the target as well as the public entry point before moving anything.
+    /// The bundled service runs as the current user and rechecks the confirmed
+    /// file identity before calling the system Trash API.
     @MainActor
-    static func moveToTrash(_ url: URL) async throws {
-        guard exists(url) else { throw LauncherError.trashFailed(url) }
-        if AppItem.isSystemBundle(url, identifier: Bundle(url: url)?.bundleIdentifier,
-                                  resolved: url.resolvingSymlinksInPath()) {
-            throw LauncherError.trashForbiddenSystem(url)
+    static func moveToTrash(_ target: TrashTarget) async throws {
+        let data = try JSONEncoder().encode(target)
+        let connection = LauncherHelperConnection.connection()
+        connection.resume()
+        defer { connection.invalidate() }
+        let result: TrashResult = await withCheckedContinuation { continuation in
+            let proxy = connection.remoteObjectProxyWithErrorHandler { _ in
+                continuation.resume(returning: .failed)
+            } as? LauncherHelperProtocol
+            guard let proxy else {
+                continuation.resume(returning: .failed)
+                return
+            }
+            proxy.recycleApplication(data) { raw in
+                continuation.resume(returning: TrashResult(rawValue: raw) ?? .failed)
+            }
         }
-        // This API does not grant sandbox access to an app found by scanning.
-        let moved = try await NSWorkspace.shared.recycle([url])
-        guard !moved.isEmpty else {
-            throw LauncherError.trashFailed(url)
+        switch result {
+        case .moved: return
+        case .cancelled: throw CocoaError(.userCancelled)
+        case .denied: throw CocoaError(.fileWriteNoPermission)
+        case .rejected, .failed: throw LauncherError.trashFailed(target.url)
         }
     }
 }
 
-/// Pin the confirmation to the original bundle, even if an updater replaces
-/// it or a scan changes the catalog while the system picker is open.
-@MainActor
-final class TrashRequest: NSObject, NSOpenSavePanelDelegate {
+struct TrashRequest {
     let app: AppItem
-    private let device: NSNumber
-    private let inode: NSNumber
+    let target: TrashTarget
 
     init?(_ app: AppItem) {
-        let url = app.bundleURL
-        guard !app.isSystemApp, !app.isHidden, url.isFileURL,
-              url.pathExtension.lowercased() == "app",
-              !AppItem.isSystemBundle(url, identifier: app.bundleIdentifier,
-                                      resolved: url.resolvingSymlinksInPath()),
-              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let device = attributes[.systemNumber] as? NSNumber,
-              let inode = attributes[.systemFileNumber] as? NSNumber else { return nil }
+        guard !app.isSystemApp, !app.isHidden,
+              let target = TrashTarget(url: app.bundleURL, identifier: app.bundleIdentifier) else { return nil }
         self.app = app
-        self.device = device
-        self.inode = inode
-    }
-
-    func matches(_ url: URL) -> Bool {
-        guard url.isFileURL, url.standardizedFileURL.path == app.bundleURL.standardizedFileURL.path,
-              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return false }
-        return attributes[.systemNumber] as? NSNumber == device && attributes[.systemFileNumber] as? NSNumber == inode
-    }
-
-    static func needsAccess(_ error: Error) -> Bool {
-        let ns = error as NSError
-        if ns.domain == NSCocoaErrorDomain {
-            if ns.code == NSUserCancelledError { return false }
-            if ns.code == NSFileWriteNoPermissionError || ns.code == NSFileReadNoPermissionError { return true }
-        }
-        if ns.domain == NSPOSIXErrorDomain, ns.code == Int(EPERM) || ns.code == Int(EACCES) { return true }
-        guard let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
-        return needsAccess(underlying)
-    }
-
-    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
-        if url.pathExtension.lowercased() == "app" { return matches(url) }
-        return url.hasDirectoryPath
-    }
-
-    func selectBundle(in window: NSWindow, settings: AppSettings) async throws -> URL {
-        let panel = NSOpenPanel()
-        panel.directoryURL = app.bundleURL.deletingLastPathComponent()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.canCreateDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.resolvesAliases = false
-        panel.delegate = self
-        panel.message = settings.format(.trashGrantPrompt, app.bundleURL.lastPathComponent)
-        panel.prompt = settings.text(.moveToTrash)
-        guard await panel.beginSheetModal(for: window) == .OK, let selected = panel.url else {
-            throw CocoaError(.userCancelled)
-        }
-        return selected
-    }
-
-    func perform(requestAccess: () async throws -> URL,
-                 recycle: (URL) async throws -> Void) async throws {
-        guard matches(app.bundleURL) else { throw LauncherError.trashFailed(app.bundleURL) }
-        do {
-            try await recycle(app.bundleURL)
-        } catch where Self.needsAccess(error) {
-            // NSOpenPanel starts security-scoped access. Do not save a bookmark
-            // or request write access to the containing Applications directory.
-            let selected = try await requestAccess()
-            defer { selected.stopAccessingSecurityScopedResource() }
-            guard matches(selected) else { throw LauncherError.trashFailed(app.bundleURL) }
-            try await recycle(selected)
-        }
+        self.target = target
     }
 }

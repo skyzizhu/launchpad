@@ -107,6 +107,18 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var hotCorner: LauncherCorner {
+        didSet { defaults.set(hotCorner.rawValue, forKey: Self.cornerKey) }
+    }
+
+    @Published var showDockBadges: Bool {
+        didSet { defaults.set(showDockBadges, forKey: Self.badgesKey) }
+    }
+
+    @Published var runInBackground: Bool {
+        didSet { defaults.set(runInBackground, forKey: Self.backgroundModeKey) }
+    }
+
     @Published var showFrequentApps: Bool {
         didSet { defaults.set(showFrequentApps, forKey: Self.showFrequentAppsKey) }
     }
@@ -146,6 +158,9 @@ final class AppSettings: ObservableObject {
     private static let launchAtLoginKey = "OrbitPad.settings.launchAtLogin"
     private static let launchAtLoginDefaultMigrationKey = "OrbitPad.settings.launchAtLoginDefault.v2"
     private static let showMenuBarIconKey = "OrbitPad.settings.showMenuBarIcon"
+    private static let cornerKey = "LaunchSpace.dmg.hotCorner"
+    private static let badgesKey = "LaunchSpace.dmg.showDockBadges"
+    private static let backgroundModeKey = "LaunchSpace.dmg.runInBackground"
     private static let showFrequentAppsKey = "OrbitPad.settings.showFrequentApps"
     private static let hotkeyKey = "OrbitPad.settings.hotkey"
     private static let customHotkeyKey = "OrbitPad.settings.customHotkey"
@@ -187,6 +202,8 @@ final class AppSettings: ObservableObject {
             defaults.set(resolvedHotkey.rawValue, forKey: Self.hotkeyKey)
         }
 
+        hotCorner = defaults.string(forKey: Self.cornerKey).flatMap(LauncherCorner.init(rawValue:)) ?? .disabled
+        showDockBadges = defaults.bool(forKey: Self.badgesKey)
         let storedTrackpadGesture = defaults.string(forKey: Self.trackpadGestureKey)
         let resolvedTrackpadGesture = Self.resolvedTrackpadGesturePreference(storedTrackpadGesture)
         trackpadGesture = resolvedTrackpadGesture
@@ -203,6 +220,12 @@ final class AppSettings: ObservableObject {
             forKey: Self.showMenuBarIconKey
         ) as? Bool
         showMenuBarIcon = storedShowMenuBarIcon ?? Self.defaultShowMenuBarIcon
+        // Preserve a visible entry point for upgrades that hid the menu bar icon.
+        // Resolve this once so later menu bar changes never change the Dock mode.
+        let storedMode = defaults.object(forKey: Self.backgroundModeKey) as? Bool
+        let initialMode = storedMode ?? storedShowMenuBarIcon ?? Self.defaultShowMenuBarIcon
+        runInBackground = initialMode
+        if storedMode == nil { defaults.set(initialMode, forKey: Self.backgroundModeKey) }
         if storedShowMenuBarIcon == nil {
             defaults.set(
                 Self.defaultShowMenuBarIcon,

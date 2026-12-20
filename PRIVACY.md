@@ -2,7 +2,7 @@
 
 [简体中文](PRIVACY.zh-CN.md) · **English**
 
-Effective December 19, 2026
+Effective December 20, 2026
 
 This policy explains how [skyzizhu](https://github.com/skyzizhu), the developer of LaunchSpace, handles information through this macOS app launcher.
 
@@ -20,11 +20,20 @@ This policy explains how [skyzizhu](https://github.com/skyzizhu), the developer 
 - The current version selects a thumb-and-three-finger pinch by default. When global gestures are active, LaunchSpace uses an undocumented macOS multitouch interface to process contact counts, positions and movement in memory, including when other apps are in front. It uses these signals to recognize pinch and spread gestures. It checks for connected trackpads and conflicting system gestures and does not save raw touch records. To stop gesture monitoring, choose **Settings → Shortcuts & Gestures → Trackpad Gesture → Off**.
 - LaunchSpace registers as a login item only with your approval. You can turn this off in the app or in macOS System Settings.
 
+## Dock shortcuts, badges and Hot Corner in the DMG edition
+
+- **Dock shortcut.** Run in Background is on by default. On the first background launch from an Applications folder, LaunchSpace tries to add its own shortcut. The bundled DockBadgeReader checks pinned items locally and returns only the shortcut status to LaunchSpace. It replaces a pinned copy of LaunchSpace only when you choose to do so. A local preference records the automatic attempt so removing the shortcut keeps it off the Dock. This feature requires no Accessibility permission.
+
+- **Hot Corner** is off by default. When enabled, LaunchSpace checks whether the pointer pauses in the chosen corner as it moves. It does not store pointer paths or change macOS hot corners.
+- **Dock badges** are off by default. If you enable them and grant Accessibility access, the bundled DockBadgeReader component checks application paths and badge labels on the Dock while the launcher is visible. This lets LaunchSpace match icons and display a number or mark. It does not read notification bodies. The main app remains sandboxed. The badge reader runs outside the sandbox. Badges are processed in memory and cleared when the launcher closes or you disable the feature. You can turn off syncing in Settings → General and revoke permission in macOS System Settings → Privacy & Security → Accessibility. Other features work without this permission.
+
 ## Wallpapers and file operations
 
 Built-in backgrounds use images included with the app. If you select your desktop wallpaper, LaunchSpace reads the wallpaper file provided by macOS and processes the image in memory. It does not capture your screen. If you grant access through the system file picker, LaunchSpace stores the wallpaper path and a read-only bookmark locally for future access. Selecting a custom image saves a resized local copy. Choosing another custom image replaces that copy. Switching to another background mode does not automatically delete the saved copy or bookmarks.
 
-LaunchSpace asks macOS to open the app you select. Hiding an icon leaves the application file in place. LaunchSpace asks macOS to move an app to the Trash only after you confirm. If additional read and write access is needed, the system file picker asks you to select that app. LaunchSpace does not retain write permission for this operation.
+LaunchSpace asks macOS to open the app you select. When you drag an app out of the launcher, macOS makes its file URL available to the drop destination, such as the Dock. Hiding an icon leaves the application file in place.
+
+Only after you confirm Move to Trash does LaunchSpace send the selected app’s path, bundle identifier and file identity to the bundled DockBadgeReader component on your Mac. It runs outside the main app’s sandbox with your user permissions, checks the app’s location and identity, and requests a move to the macOS Trash. LaunchSpace never falls back to permanent deletion or stores continuing write access for this operation.
 
 ## Retention and deletion
 

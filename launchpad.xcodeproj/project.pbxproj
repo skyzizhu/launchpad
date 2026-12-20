@@ -7,8 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2509DF731D3D84645A463828 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09753A8545914F7A5C82CD6 /* main.swift */; };
+		30F7CAD8BB22DCD577F88E8A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEE349F3C080CB9C8066DF91 /* Cocoa.framework */; };
 		442E7BC1BF8104E377F89A2D /* LaunchSpaceDockTilePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1A1452E1C718B46EC4C733 /* LaunchSpaceDockTilePlugin.swift */; };
+		913F82254DDCA5C7BC5EC696 /* DockBadgeReader.xpc in Embed XPC Services */ = {isa = PBXBuildFile; fileRef = DEE5ADA98C195E5778A770F3 /* DockBadgeReader.xpc */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		AB76371B6904448A923CEBE9 /* DockShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EE4C9AB5B484D818A10B036 /* DockShortcut.swift */; };
+		49B92C03982540D6BD94FB36 /* TrashTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE9550F45D4D4D58A51829E4 /* TrashTarget.swift */; };
 		BC8D11430F0112DD291BA4A7 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AB0D520D64AABADCEBCE445B /* Cocoa.framework */; };
+		D274AE31FF54ADC094B538C8 /* LauncherHelperProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36FEBF5442F831FAA23FA0F8 /* LauncherHelperProtocol.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,16 +32,44 @@
 			remoteGlobalIDString = 6C8C98C12FF9422B00043C61;
 			remoteInfo = launchpad;
 		};
+		7E567ABE0EA0D42AF3A5342B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6C8C98BA2FF9422B00043C61 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5DEFDFE7D6971A84FE69E481;
+			remoteInfo = DockBadgeReader;
+		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		18B33ABAB9D77E83085AC21F /* Embed XPC Services */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/XPCServices";
+			dstSubfolderSpec = 16;
+			files = (
+				913F82254DDCA5C7BC5EC696 /* DockBadgeReader.xpc in Embed XPC Services */,
+			);
+			name = "Embed XPC Services";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		0EE4C9AB5B484D818A10B036 /* DockShortcut.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DockShortcut.swift; path = ../launchpad/Services/DockShortcut.swift; sourceTree = "<group>"; };
+		AE9550F45D4D4D58A51829E4 /* TrashTarget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TrashTarget.swift; path = ../launchpad/Services/TrashTarget.swift; sourceTree = "<group>"; };
+		3065DBFE3972B0204042965C /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		36FEBF5442F831FAA23FA0F8 /* LauncherHelperProtocol.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LauncherHelperProtocol.swift; path = ../launchpad/Services/LauncherHelperProtocol.swift; sourceTree = "<group>"; };
 		4A93AB821FA2C652E18E668C /* LaunchSpaceDockTile.docktileplugin */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LaunchSpaceDockTile.docktileplugin; sourceTree = BUILT_PRODUCTS_DIR; };
 		5C1A1452E1C718B46EC4C733 /* LaunchSpaceDockTilePlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LaunchSpaceDockTilePlugin.swift; sourceTree = "<group>"; };
 		6C8C98C22FF9422B00043C61 /* LaunchSpace.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LaunchSpace.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6C8C98D22FF9422D00043C61 /* launchpadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = launchpadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6C8C98DC2FF9422D00043C61 /* launchpadUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = launchpadUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AB0D520D64AABADCEBCE445B /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		B09753A8545914F7A5C82CD6 /* main.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		CEE349F3C080CB9C8066DF91 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
 		DA6DF06CB8CF7177811D2FEF /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		DEE5ADA98C195E5778A770F3 /* DockBadgeReader.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = DockBadgeReader.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -71,6 +105,14 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		212D7B18C24727F61F4B32D5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				30F7CAD8BB22DCD577F88E8A /* Cocoa.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		571E07F63AA3462B8C09AEF0 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -124,6 +166,7 @@
 			isa = PBXGroup;
 			children = (
 				AB0D520D64AABADCEBCE445B /* Cocoa.framework */,
+				CEE349F3C080CB9C8066DF91 /* Cocoa.framework */,
 			);
 			name = "OS X";
 			sourceTree = "<group>";
@@ -137,6 +180,7 @@
 				6C8C98C32FF9422B00043C61 /* Products */,
 				25CB187E4A1B81AC69B4B2D4 /* LaunchSpaceDockTilePlugin */,
 				281A5BAE7708E843FE73FDC2 /* Frameworks */,
+				71FB96C933B07241C9384875 /* DockBadgeReader */,
 			);
 			sourceTree = "<group>";
 		};
@@ -147,8 +191,21 @@
 				6C8C98D22FF9422D00043C61 /* launchpadTests.xctest */,
 				6C8C98DC2FF9422D00043C61 /* launchpadUITests.xctest */,
 				4A93AB821FA2C652E18E668C /* LaunchSpaceDockTile.docktileplugin */,
+				DEE5ADA98C195E5778A770F3 /* DockBadgeReader.xpc */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		71FB96C933B07241C9384875 /* DockBadgeReader */ = {
+			isa = PBXGroup;
+			children = (
+				3065DBFE3972B0204042965C /* Info.plist */,
+				B09753A8545914F7A5C82CD6 /* main.swift */,
+				36FEBF5442F831FAA23FA0F8 /* LauncherHelperProtocol.swift */,
+				0EE4C9AB5B484D818A10B036 /* DockShortcut.swift */,
+				AE9550F45D4D4D58A51829E4 /* TrashTarget.swift */,
+			);
+			path = DockBadgeReader;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -171,6 +228,23 @@
 			productReference = 4A93AB821FA2C652E18E668C /* LaunchSpaceDockTile.docktileplugin */;
 			productType = "com.apple.product-type.bundle";
 		};
+		5DEFDFE7D6971A84FE69E481 /* DockBadgeReader */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9E520AC2A7756C11F0228D3B /* Build configuration list for PBXNativeTarget "DockBadgeReader" */;
+			buildPhases = (
+				2DF3A1B5B0E141D866AF561B /* Sources */,
+				212D7B18C24727F61F4B32D5 /* Frameworks */,
+				62A775F4F7C1301BB7F36446 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DockBadgeReader;
+			productName = DockBadgeReader;
+			productReference = DEE5ADA98C195E5778A770F3 /* DockBadgeReader.xpc */;
+			productType = "com.apple.product-type.xpc-service";
+		};
 		6C8C98C12FF9422B00043C61 /* launchpad */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 6C8C98E62FF9422D00043C61 /* Build configuration list for PBXNativeTarget "launchpad" */;
@@ -178,10 +252,12 @@
 				6C8C98BE2FF9422B00043C61 /* Sources */,
 				6C8C98BF2FF9422B00043C61 /* Frameworks */,
 				6C8C98C02FF9422B00043C61 /* Resources */,
+				18B33ABAB9D77E83085AC21F /* Embed XPC Services */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				0BCC56804330C37F48E36DDD /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				6C8C98C42FF9422B00043C61 /* launchpad */,
@@ -282,12 +358,20 @@
 				6C8C98D12FF9422D00043C61 /* launchpadTests */,
 				6C8C98DB2FF9422D00043C61 /* launchpadUITests */,
 				5C405806255A319A9B5087E4 /* LaunchSpaceDockTilePlugin */,
+				5DEFDFE7D6971A84FE69E481 /* DockBadgeReader */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		25319F399E21F300E825413C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		62A775F4F7C1301BB7F36446 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -318,6 +402,17 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		2DF3A1B5B0E141D866AF561B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2509DF731D3D84645A463828 /* main.swift in Sources */,
+				D274AE31FF54ADC094B538C8 /* LauncherHelperProtocol.swift in Sources */,
+				AB76371B6904448A923CEBE9 /* DockShortcut.swift in Sources */,
+				49B92C03982540D6BD94FB36 /* TrashTarget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		6796B25222CF0CE687CBF58E /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -350,6 +445,12 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		0BCC56804330C37F48E36DDD /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = DockBadgeReader;
+			target = 5DEFDFE7D6971A84FE69E481 /* DockBadgeReader */;
+			targetProxy = 7E567ABE0EA0D42AF3A5342B /* PBXContainerItemProxy */;
+		};
 		6C8C98D42FF9422D00043C61 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 6C8C98C12FF9422B00043C61 /* launchpad */;
@@ -516,7 +617,7 @@
 				CODE_SIGN_ENTITLEMENTS = launchpad/LaunchSpace.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1.0.4;
+				CURRENT_PROJECT_VERSION = 1.0.5;
 				DEVELOPMENT_TEAM = 5X9FV29QBX;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_DEBUG_DYLIB = NO;
@@ -566,7 +667,7 @@
 				CODE_SIGN_ENTITLEMENTS = launchpad/LaunchSpace.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1.0.4;
+				CURRENT_PROJECT_VERSION = 1.0.5;
 				DEVELOPMENT_TEAM = 5X9FV29QBX;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_DEBUG_DYLIB = NO;
@@ -689,6 +790,42 @@
 			};
 			name = Release;
 		};
+		6FA4E8C0122478FFE20629FB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1.0.5;
+				DEVELOPMENT_TEAM = 5X9FV29QBX;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = DockBadgeReader/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.iashes.launchpad.DockBadgeReader;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		740D91E2137D2D41C801481B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1.0.5;
+				DEVELOPMENT_TEAM = 5X9FV29QBX;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = DockBadgeReader/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.iashes.launchpad.DockBadgeReader;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
 		DF2FE10660613EAE7426F17A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -748,6 +885,15 @@
 			buildConfigurations = (
 				6C8C98ED2FF9422D00043C61 /* Debug */,
 				6C8C98EE2FF9422D00043C61 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9E520AC2A7756C11F0228D3B /* Build configuration list for PBXNativeTarget "DockBadgeReader" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6FA4E8C0122478FFE20629FB /* Release */,
+				740D91E2137D2D41C801481B /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

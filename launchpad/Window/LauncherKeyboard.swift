@@ -13,6 +13,9 @@ struct LauncherKeyboard {
         let launcherEscape = event.keyCode == 53 &&
             (event.window === panel || (event.window == nil && NSApp.keyWindow == nil))
         guard panel.isKeyWindow || launcherEscape else { return false }
+        // Navigation and type-to-search can replace the content beneath a
+        // stationary pointer before AppKit sees a scroll or mouse event.
+        if !event.isARepeat { OrbitPadPanel.dismissToolTips() }
         // Holding Escape must not dismiss the next layer after cancelling a rename.
         if event.keyCode == 53, event.isARepeat { return true }
         if viewModel.hasActiveDrag {

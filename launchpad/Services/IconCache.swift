@@ -15,14 +15,17 @@ import Observation
 final class IconCache: ObservableObject {
     static let shared = IconCache()
 
-    @Observable fileprivate final class Entry {
+    @MainActor @Observable fileprivate final class Entry {
         var image: NSImage?
+        @ObservationIgnored var bitmap: CGImage?
+        @ObservationIgnored var pendingSizes = Set<Int>()
+        var shortcuts = [Int: NSImage]()
     }
 
     // Leave a quarter of the cache for search, open folders and header icons.
     private static let cacheBudget = 48 * 1024 * 1024
     private static let workerLimit = 3
-    private let images = NSCache<NSString, NSImage>()
+    private let images = NSCache<NSString, Entry>()
     private var loadingEntries = [String: Entry]()
     private var requested = ArraySlice<String>()
     private var upcoming = ArraySlice<String>()
@@ -52,13 +55,44 @@ final class IconCache: ObservableObject {
 
     func appIcon(for app: AppItem) -> NSImage {
         guard !app.isHidden else { return emptyIcon }
+        return entry(for: app).image ?? placeholder
+    }
+
+    private func entry(for app: AppItem) -> Entry {
         let key = app.bundleURL.path
-        if let image = images.object(forKey: key as NSString) { return image }
-        if loadingEntries[key] == nil {
-            request(key)
-            fillWorkers()
+        if let entry = images.object(forKey: key as NSString) ?? loadingEntries[key] { return entry }
+        let entry = request(key)
+        fillWorkers()
+        return entry
+    }
+
+    static let shortcutPoints: CGFloat = 32
+
+    /// The grid bitmap is typically 160–256 pixels wide. Filter it once for
+    /// the actual display instead of minifying it again on every scroll frame.
+    func shortcutIcon(for app: AppItem, displayScale: CGFloat) -> NSImage {
+        guard !app.isHidden else { return emptyIcon }
+        let entry = entry(for: app)
+        let pixels = Self.shortcutPixels(displayScale: displayScale)
+        if let icon = entry.shortcuts[pixels] { return icon }
+        guard let original = entry.image, let bitmap = entry.bitmap else { return placeholder }
+        if entry.pendingSizes.insert(pixels).inserted {
+            let key = app.bundleURL.path as NSString
+            Task { [weak entry] in
+                let scaled = await Self.downsample(bitmap, pixels: pixels)
+                guard let entry, images.object(forKey: key) === entry else { return }
+                entry.pendingSizes.remove(pixels)
+                let size = NSSize(width: Self.shortcutPoints, height: Self.shortcutPoints)
+                entry.shortcuts[pixels] = scaled.map { NSImage(cgImage: $0, size: size) } ?? original
+                let cost = entry.shortcuts.keys.reduce(bitmap.bytesPerRow * bitmap.height) { $0 + $1 * $1 * 4 }
+                images.setObject(entry, forKey: key, cost: cost)
+            }
         }
-        return loadingEntries[key]?.image ?? placeholder
+        return original
+    }
+
+    static func shortcutPixels(displayScale: CGFloat) -> Int {
+        Int(shortcutPoints) * (displayScale > 1 ? 2 : 1)
     }
 
     /// Replace speculative work on a jump or reversal. Never discard a request
@@ -116,9 +150,12 @@ final class IconCache: ObservableObject {
         fillWorkers()
     }
 
-    private func request(_ path: String) {
-        loadingEntries[path] = Entry()
+    @discardableResult
+    private func request(_ path: String) -> Entry {
+        let entry = Entry()
+        loadingEntries[path] = entry
         if !inFlight.contains(path) { requested.append(path) }
+        return entry
     }
 
     /// Each worker delivers its icon independently. A slow bundle cannot
@@ -137,10 +174,11 @@ final class IconCache: ObservableObject {
                     if loadingEntries[path] != nil { requested.append(path) }
                     return
                 }
-                let image = bitmap.map { NSImage(cgImage: $0, size: renderSize) } ?? placeholder
+                let entry = loadingEntries.removeValue(forKey: path) ?? Entry()
+                entry.bitmap = bitmap
+                entry.image = bitmap.map { NSImage(cgImage: $0, size: renderSize) } ?? placeholder
                 let cost = bitmap.map { $0.bytesPerRow * $0.height } ?? 0
-                images.setObject(image, forKey: path as NSString, cost: cost)
-                loadingEntries.removeValue(forKey: path)?.image = image
+                images.setObject(entry, forKey: path as NSString, cost: cost)
             }
         }
     }
@@ -165,6 +203,14 @@ final class IconCache: ObservableObject {
         let source = NSWorkspace.shared.icon(forFile: url.path)
         var rect = CGRect(x: 0, y: 0, width: pixels, height: pixels)
         guard let image = source.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        return rasterize(image, pixels: pixels)
+    }
+
+    @concurrent private static func downsample(_ image: CGImage, pixels: Int) async -> CGImage? {
+        rasterize(image, pixels: pixels)
+    }
+
+    nonisolated private static func rasterize(_ image: CGImage, pixels: Int) -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: space,

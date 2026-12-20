@@ -58,7 +58,7 @@ extension OrbitPadRootView {
         .equatable()
     }
 
-    private var editingGrid: Bool {
+    var editingGrid: Bool {
         viewModel.isEditing && isPresented && !folders.homeHidden
     }
 
@@ -113,6 +113,7 @@ extension OrbitPadRootView {
                             onDeleteRequest: { requestTrash(item) },
                             onBeginEditing: { viewModel.isEditing = true }
                         )
+                        .applicationFileDrag(item.app)
                     }
                 }
                 .padding(.horizontal, viewModel.geometry.horizontalInset)

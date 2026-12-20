@@ -110,6 +110,19 @@ struct ShortcutSettings: View {
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: settings.trackpadGesture)
+
+            SettingsGroup {
+                SettingsRow(text: settings.text(.hotCorner), symbol: "macwindow", tint: .teal) {
+                    Picker(settings.text(.hotCorner), selection: $settings.hotCorner) {
+                        ForEach(LauncherCorner.allCases, id: \.self) { corner in
+                            Text(settings.text(corner.title)).tag(corner)
+                        }
+                    }
+                    .fixedSize().labelsHidden()
+                    .accessibilityIdentifier("settings.hotCorner")
+                }
+                if settings.hotCorner != .disabled { caption(settings.text(.hotCornerHint)) }
+            }
         }
     }
 
@@ -256,7 +269,7 @@ private struct TrackpadIllustration: View {
         let dark = scheme == .dark
         let trackpad = RoundedRectangle(cornerRadius: 7, style: .continuous)
         let active = selected && preset != .disabled
-        let fingers = preset == .fourFingerPinch ? 3 : 4
+        let fingers = max(0, preset.fingerCount - 1)
         let pinch = hovered && !reduceMotion
         ZStack {
             trackpad

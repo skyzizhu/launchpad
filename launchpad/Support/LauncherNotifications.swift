@@ -2,6 +2,7 @@ import Foundation
 
 extension Notification.Name {
     static let orbitPadDismissPanel = Notification.Name("orbitPadDismissPanel")
+    static let orbitPadDragOutside = Notification.Name("orbitPadDragOutside")
     static let orbitPadWillPresentPanel = Notification.Name("orbitPadWillPresentPanel")
     static let orbitPadWillDismissPanel = Notification.Name("orbitPadWillDismissPanel")
     static let orbitPadDidDismissPanel = Notification.Name("orbitPadDidDismissPanel")

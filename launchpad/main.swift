@@ -14,9 +14,8 @@ private func runOrbitPad() {
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
-    // Behave like a regular macOS app. Users can choose the system-provided
-    // "Keep in Dock" command instead of the app modifying Dock preferences.
-    app.setActivationPolicy(.regular)
+    // Launch Services must not activate us before sending a Dock reopen.
+    // AppDelegate enables UI creation and applies the user's Dock preference.
     app.run()
 }
 

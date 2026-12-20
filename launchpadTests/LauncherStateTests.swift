@@ -92,6 +92,20 @@ final class LauncherStateTests: XCTestCase {
         XCTFail("The pager did not reach its target")
     }
 
+    func testUpgradeWithHiddenMenuBarKeepsDockUntilUserOptsIn() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(false, forKey: "OrbitPad.settings.showMenuBarIcon")
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertFalse(settings.runInBackground)
+        settings.showMenuBarIcon = true
+        XCTAssertFalse(AppSettings(defaults: defaults).runInBackground)
+        settings.runInBackground = true
+        settings.showMenuBarIcon = false
+        XCTAssertTrue(AppSettings(defaults: defaults).runInBackground)
+    }
+
     func testSettingsRoundTripInAnIsolatedStore() throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -101,6 +115,8 @@ final class LauncherStateTests: XCTestCase {
         XCTAssertEqual(settings.scrollDirection, .horizontal)
         XCTAssertEqual(settings.iconSize, .medium)
         XCTAssertTrue(settings.showFrequentApps)
+        XCTAssertTrue(settings.runInBackground)
+        settings.runInBackground = false
         settings.showFrequentApps = false
         settings.language = .spanish
         settings.scrollDirection = .vertical
@@ -111,6 +127,7 @@ final class LauncherStateTests: XCTestCase {
         XCTAssertEqual(restored.scrollDirection, .vertical)
         XCTAssertEqual(restored.iconSize, .large)
         XCTAssertFalse(restored.showFrequentApps)
+        XCTAssertFalse(restored.runInBackground)
         restored.showFrequentApps = true
         XCTAssertTrue(AppSettings(defaults: defaults).showFrequentApps)
         XCTAssertEqual(restored.launcherAppearance.material, .liquid)

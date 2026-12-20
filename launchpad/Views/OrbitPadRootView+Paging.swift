@@ -18,7 +18,7 @@ extension OrbitPadRootView {
                     ForEach(PagingMotion.previews(around: pager.center ?? displayPage,
                                                   source: displayPage, count: pages.count)) { slot in
                         PagePreview(page: pages[slot.index], geometry: viewModel.geometry,
-                                    hiddenID: gridDragSession.item?.id)
+                                    hiddenID: gridDragSession.item?.id, isEditing: editingGrid)
                             .equatable()
                             .frame(width: stableWidth)
                             .offset(x: CGFloat(slot.index - displayPage) * stableWidth)
@@ -87,6 +87,7 @@ extension OrbitPadRootView {
 
     func trackPage(distance: CGFloat, width: CGFloat) {
         guard canPage else { return }
+        if !pagerInteraction.isPaging { OrbitPadPanel.dismissToolTips() }
         if gridDragSession.landing { gridDragSession.finish() }
         if let center = pagerInteraction.track(distance: distance, width: width,
                                                source: displayPage, count: displayPages.count) {
@@ -127,6 +128,7 @@ extension OrbitPadRootView {
         if gridDragSession.landing { gridDragSession.finish() }
         let source = displayPage
         let destination = min(max(0, index), max(0, displayPages.count - 1))
+        if !pagerInteraction.isPaging && destination != source { OrbitPadPanel.dismissToolTips() }
         preloadPage(destination)
         if !pagerInteraction.settle(to: destination, source: source, width: width, velocity: releaseVelocity,
                                     duration: duration, reduceMotion: reduceMotion) {

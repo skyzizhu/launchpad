@@ -144,6 +144,8 @@ final class GridDragSession {
     var folderPreview: [AppItem]? { operation?.children }
     var folderPage = 0
     var isDragging: Bool { operation != nil }
+    var isExporting = false
+    var usingSystemImage = false
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private(set) var pointer = CGPoint.zero
@@ -226,7 +228,23 @@ final class GridDragSession {
     func endProjection() {
         clearTarget()
         autoScroll.stop()
+        isExporting = false
+        usingSystemImage = false
         operation = nil
+    }
+
+    /// Keep the lifted image and its hidden slot together until landing.
+    /// After a page change or auto-scroll the source may be offscreen.
+    func cancelProjection(allowReturn: Bool, homeOffset: CGFloat, folderOffset: CGFloat) -> Bool {
+        guard allowReturn, !isExporting, let operation, operation.isInSourceGrid,
+              folderPage == sourceFolderPage,
+              !operation.vertical || (abs(homeOffset - sourceHomeOffset) < 1 &&
+                                      abs(folderOffset - sourceFolderOffset) < 1) else {
+            finish()
+            return false
+        }
+        endProjection()
+        return true
     }
 
     func land(at center: CGPoint, scale: CGFloat = 1, reduceMotion: Bool) {
@@ -243,11 +261,9 @@ final class GridDragSession {
     }
 
     func finish() {
-        clearTarget()
-        autoScroll.stop()
+        endProjection()
         landing = false
         landingScale = 1
-        operation = nil
         item = nil
         appearance = GridDragAppearance()
     }
@@ -260,7 +276,7 @@ struct LiftedGridIcon: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let item = session.item {
+        if !session.usingSystemImage, let item = session.item {
             Group {
                 switch item {
                 case .app(let app):

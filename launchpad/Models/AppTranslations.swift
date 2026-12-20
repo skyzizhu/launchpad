@@ -386,6 +386,98 @@ extension AppSettings {
             .simplifiedChinese: "在菜单栏中显示图标", .traditionalChinese: "在選單列中顯示圖示", .japanese: "メニューバーにアイコンを表示", .korean: "메뉴 막대에 아이콘 표시",
             .english: "Show Icon in Menu Bar", .french: "Afficher l’icône dans la barre des menus", .german: "Symbol in der Menüleiste anzeigen", .spanish: "Mostrar el icono en la barra de menús", .arabic: "إظهار الأيقونة في شريط القوائم"
         ],
+        .backgroundMode: [
+            .simplifiedChinese: "后台运行", .traditionalChinese: "在背景執行", .japanese: "バックグラウンドで実行", .korean: "백그라운드에서 실행",
+            .english: "Run in Background", .french: "Exécuter en arrière-plan", .german: "Im Hintergrund ausführen", .spanish: "Ejecutar en segundo plano", .arabic: "التشغيل في الخلفية"
+        ],
+        .backgroundModeHint: [
+            .simplifiedChinese: "隐藏程序坞中的运行圆点和 ⌘Tab 中的图标。首次启用时自动将 LaunchSpace 添加到程序坞。",
+            .traditionalChinese: "隱藏 Dock 的執行指示點和 ⌘Tab 中的圖示。首次啟用時會自動將 LaunchSpace 加入 Dock。",
+            .japanese: "Dock の起動中の印と ⌘Tab のアイコンを非表示にします。初回のみ LaunchSpace を Dock に自動追加します。",
+            .korean: "Dock의 실행 표시와 ⌘Tab의 아이콘을 숨깁니다. 처음 켤 때 LaunchSpace를 Dock에 자동으로 추가합니다.",
+            .english: "Hides the Dock running indicator and the icon in ⌘Tab. Adds LaunchSpace to the Dock on first use.",
+            .french: "Masque le point du Dock et l’icône dans ⌘Tab. À la première activation, LaunchSpace est ajouté au Dock.",
+            .german: "Blendet den Punkt im Dock und das Symbol in ⌘Tab aus. Beim ersten Aktivieren wird LaunchSpace zum Dock hinzugefügt.",
+            .spanish: "Oculta el indicador de actividad del Dock y el icono de ⌘Tab. Al activar esta opción por primera vez, se añade LaunchSpace al Dock.",
+            .arabic: "يخفي مؤشر التشغيل في Dock والأيقونة في ⌘Tab. يُضاف LaunchSpace إلى Dock تلقائيًا عند التفعيل لأول مرة."
+        ],
+        .addToDock: [
+            .simplifiedChinese: "添加到程序坞",
+            .traditionalChinese: "加入 Dock",
+            .japanese: "Dock に追加",
+            .korean: "Dock에 추가",
+            .english: "Add to Dock",
+            .french: "Ajouter au Dock",
+            .german: "Zum Dock hinzufügen",
+            .spanish: "Añadir al Dock",
+            .arabic: "إضافة إلى Dock"
+        ],
+        .addedToDock: [
+            .simplifiedChinese: "已添加到程序坞",
+            .traditionalChinese: "已加入 Dock",
+            .japanese: "Dock に追加済み",
+            .korean: "Dock에 추가됨",
+            .english: "Added to Dock",
+            .french: "Ajouté au Dock",
+            .german: "Zum Dock hinzugefügt",
+            .spanish: "Añadido al Dock",
+            .arabic: "تمت الإضافة إلى Dock"
+        ],
+        .otherDockCopy: [
+            .simplifiedChinese: "程序坞中的图标指向另一个 LaunchSpace。",
+            .traditionalChinese: "Dock 中的圖示指向另一個 LaunchSpace。",
+            .japanese: "Dock には別の LaunchSpace が登録されています。",
+            .korean: "Dock에 다른 LaunchSpace가 추가되어 있습니다.",
+            .english: "The Dock icon opens a different copy of LaunchSpace.",
+            .french: "L’icône du Dock ouvre une autre copie de LaunchSpace.",
+            .german: "Das Dock-Symbol öffnet eine andere Kopie von LaunchSpace.",
+            .spanish: "El icono del Dock abre otra copia de LaunchSpace.",
+            .arabic: "تفتح أيقونة Dock نسخة أخرى من LaunchSpace."
+        ],
+        .replaceDockCopy: [
+            .simplifiedChinese: "改用当前版本",
+            .traditionalChinese: "改用目前版本",
+            .japanese: "このバージョンを使用",
+            .korean: "현재 버전 사용",
+            .english: "Use This Copy",
+            .french: "Utiliser cette copie",
+            .german: "Diese Kopie verwenden",
+            .spanish: "Usar esta copia",
+            .arabic: "استخدام هذه النسخة"
+        ],
+        .dockInstallHint: [
+            .simplifiedChinese: "请先将 LaunchSpace 移到「应用程序」，再从那里打开。",
+            .traditionalChinese: "請先將 LaunchSpace 移到「應用程式」，再從該處開啟。",
+            .japanese: "LaunchSpace を「アプリケーション」に移動し、そこから開いてください。",
+            .korean: "LaunchSpace를 응용 프로그램 폴더로 이동한 후 그곳에서 여세요.",
+            .english: "Move LaunchSpace to Applications and open it from there.",
+            .french: "Déplacez LaunchSpace dans Applications, puis ouvrez-le depuis ce dossier.",
+            .german: "Verschiebe LaunchSpace in „Programme“ und öffne es von dort.",
+            .spanish: "Mueve LaunchSpace a Aplicaciones y ábrelo desde allí.",
+            .arabic: "انقل LaunchSpace إلى مجلد التطبيقات وافتحه من هناك."
+        ],
+        .dockManualHint: [
+            .simplifiedChinese: "无法自动添加时，可以从访达将 LaunchSpace 拖到程序坞。",
+            .traditionalChinese: "若無法自動加入，請從 Finder 將 LaunchSpace 拖到 Dock。",
+            .japanese: "自動追加できない場合は、Finder から LaunchSpace を Dock にドラッグしてください。",
+            .korean: "자동으로 추가되지 않으면 Finder에서 LaunchSpace를 Dock으로 드래그하세요.",
+            .english: "If the icon is missing, drag LaunchSpace from Finder to the Dock.",
+            .french: "Si l’icône manque, faites glisser LaunchSpace du Finder vers le Dock.",
+            .german: "Falls das Symbol fehlt, ziehe LaunchSpace aus dem Finder ins Dock.",
+            .spanish: "Si falta el icono, arrastra LaunchSpace desde el Finder al Dock.",
+            .arabic: "إذا لم تظهر الأيقونة، فاسحب LaunchSpace من فايندر إلى Dock."
+        ],
+        .dockSavedHint: [
+            .simplifiedChinese: "快捷方式已保存。若图标未显示，请在下次登录后查看。",
+            .traditionalChinese: "捷徑已儲存。若圖示未顯示，請於下次登入後查看。",
+            .japanese: "ショートカットを保存しました。アイコンが表示されない場合は、次回のログイン後にご確認ください。",
+            .korean: "바로가기를 저장했습니다. 아이콘이 보이지 않으면 다음 로그인 후 확인하세요.",
+            .english: "Shortcut saved. If the icon is missing, check again after your next login.",
+            .french: "Raccourci enregistré. Si l’icône manque, vérifiez à la prochaine ouverture de session.",
+            .german: "Verknüpfung gespeichert. Falls das Symbol fehlt, prüfe es nach der nächsten Anmeldung erneut.",
+            .spanish: "Acceso directo guardado. Si no ves el icono, compruébalo al volver a iniciar sesión.",
+            .arabic: "تم حفظ الاختصار. إذا لم تظهر الأيقونة، فتحقق منها عند تسجيل الدخول التالي."
+        ],
         .launchAtLoginRequiresApproval: [
             .simplifiedChinese: "需要在系统设置中允许 LaunchSpace", .traditionalChinese: "需要在系統設定中允許 LaunchSpace", .japanese: "システム設定で LaunchSpace の許可が必要です", .korean: "시스템 설정에서 LaunchSpace를 허용해야 합니다",
             .english: "Allow LaunchSpace in System Settings", .french: "Autorisez LaunchSpace dans Réglages Système", .german: "LaunchSpace in den Systemeinstellungen erlauben", .spanish: "Permite que LaunchSpace se abra en Ajustes del Sistema", .arabic: "اسمح لـ LaunchSpace في إعدادات النظام"
@@ -456,15 +548,143 @@ extension AppSettings {
         ],
         .trackpadThumbThreeFingers: [
             .simplifiedChinese: "拇指与三指", .traditionalChinese: "拇指與三指", .japanese: "親指 + ほかの3本指", .korean: "엄지 + 다른 세 손가락",
-            .english: "Thumb + Three Fingers", .french: "Pouce + trois autres doigts", .german: "Daumen + drei weitere Finger", .spanish: "Pulgar y tres dedos", .arabic: "الإبهام + ثلاثة أصابع أخرى"
+            .english: "Thumb + Three Fingers", .french: "Pouce + trois doigts", .german: "Daumen + drei Finger", .spanish: "Pulgar y tres dedos", .arabic: "الإبهام + ثلاثة أصابع أخرى"
         ],
         .trackpadThumbFourFingers: [
             .simplifiedChinese: "拇指与四指", .traditionalChinese: "拇指與四指", .japanese: "親指 + ほかの4本指", .korean: "엄지 + 다른 네 손가락",
-            .english: "Thumb + Four Fingers", .french: "Pouce + quatre autres doigts", .german: "Daumen + vier weitere Finger", .spanish: "Pulgar y cuatro dedos", .arabic: "الإبهام + أربعة أصابع أخرى"
+            .english: "Thumb + Four Fingers", .french: "Pouce + quatre doigts", .german: "Daumen + vier Finger", .spanish: "Pulgar y cuatro dedos", .arabic: "الإبهام + أربعة أصابع أخرى"
+        ],
+        .trackpadThumbTwoFingers: [
+            .simplifiedChinese: "拇指与两指",
+            .traditionalChinese: "拇指與兩指",
+            .japanese: "親指 + ほかの2本指",
+            .korean: "엄지 + 다른 두 손가락",
+            .english: "Thumb + Two Fingers",
+            .french: "Pouce + deux doigts",
+            .german: "Daumen + zwei Finger",
+            .spanish: "Pulgar y dos dedos",
+            .arabic: "الإبهام وإصبعان"
+        ],
+        .hotCorner: [
+            .simplifiedChinese: "触发角",
+            .traditionalChinese: "熱點角落",
+            .japanese: "ホットコーナー",
+            .korean: "핫 코너",
+            .english: "Hot Corner",
+            .french: "Coin actif",
+            .german: "Aktive Ecke",
+            .spanish: "Esquina activa",
+            .arabic: "زاوية نشطة"
+        ],
+        .hotCornerHint: [
+            .simplifiedChinese: "将指针移到所选屏幕角落并稍作停留，即可打开启动台。",
+            .traditionalChinese: "將指標移至所選螢幕角落並稍作停留，即可開啟啟動台。",
+            .japanese: "選択した画面の隅にポインタを少し置くと開きます。",
+            .korean: "선택한 화면 모서리에 포인터를 잠시 두면 열립니다.",
+            .english: "Pause the pointer in the selected corner of any display to open LaunchSpace.",
+            .french: "Laissez le pointeur dans le coin choisi d’un écran pour ouvrir LaunchSpace.",
+            .german: "Bewege den Zeiger kurz in die gewählte Ecke eines Bildschirms, um LaunchSpace zu öffnen.",
+            .spanish: "Deja el puntero un momento en esa esquina de cualquier pantalla para abrir LaunchSpace.",
+            .arabic: "أبقِ المؤشر لحظة في الزاوية المحددة لأي شاشة لفتح LaunchSpace."
+        ],
+        .topLeft: [
+            .simplifiedChinese: "左上角",
+            .traditionalChinese: "左上角",
+            .japanese: "左上",
+            .korean: "왼쪽 상단",
+            .english: "Top Left",
+            .french: "En haut à gauche",
+            .german: "Oben links",
+            .spanish: "Superior izquierda",
+            .arabic: "أعلى اليسار"
+        ],
+        .topRight: [
+            .simplifiedChinese: "右上角",
+            .traditionalChinese: "右上角",
+            .japanese: "右上",
+            .korean: "오른쪽 상단",
+            .english: "Top Right",
+            .french: "En haut à droite",
+            .german: "Oben rechts",
+            .spanish: "Superior derecha",
+            .arabic: "أعلى اليمين"
+        ],
+        .bottomLeft: [
+            .simplifiedChinese: "左下角",
+            .traditionalChinese: "左下角",
+            .japanese: "左下",
+            .korean: "왼쪽 하단",
+            .english: "Bottom Left",
+            .french: "En bas à gauche",
+            .german: "Unten links",
+            .spanish: "Inferior izquierda",
+            .arabic: "أسفل اليسار"
+        ],
+        .bottomRight: [
+            .simplifiedChinese: "右下角",
+            .traditionalChinese: "右下角",
+            .japanese: "右下",
+            .korean: "오른쪽 하단",
+            .english: "Bottom Right",
+            .french: "En bas à droite",
+            .german: "Unten rechts",
+            .spanish: "Inferior derecha",
+            .arabic: "أسفل اليمين"
+        ],
+        .showDockBadges: [
+            .simplifiedChinese: "显示程序坞角标",
+            .traditionalChinese: "顯示 Dock 標記",
+            .japanese: "Dock のバッジを表示",
+            .korean: "Dock 배지 표시",
+            .english: "Show Dock Badges",
+            .french: "Afficher les pastilles du Dock",
+            .german: "Dock-Kennzeichen anzeigen",
+            .spanish: "Mostrar globos del Dock",
+            .arabic: "إظهار شارات Dock"
+        ],
+        .dockBadgeHint: [
+            .simplifiedChinese: "需要辅助功能权限。仅同步程序坞中应用的角标，不读取通知内容。",
+            .traditionalChinese: "需要輔助使用權限。僅同步 Dock 中 App 的標記，不讀取通知內容。",
+            .japanese: "アクセシビリティの許可が必要です。Dock のバッジのみを同期し、通知の内容は読みません。",
+            .korean: "손쉬운 사용 권한이 필요합니다. Dock 배지만 동기화하며 알림 내용은 읽지 않습니다.",
+            .english: "Requires Accessibility access. Only Dock badges are mirrored. Notification contents are never read.",
+            .french: "Nécessite l’accès à Accessibilité. Seules les pastilles du Dock sont reprises, sans lire les notifications.",
+            .german: "Benötigt Zugriff auf Bedienungshilfen. Nur Dock-Kennzeichen werden übernommen. Mitteilungen werden nicht gelesen.",
+            .spanish: "Requiere acceso a Accesibilidad. Solo se copian los globos del Dock. No se leen las notificaciones.",
+            .arabic: "يتطلب إذن تسهيلات الاستخدام. تتم مزامنة شارات Dock فقط دون قراءة محتوى الإشعارات."
+        ],
+        .badgePermission: [
+            .simplifiedChinese: "打开辅助功能设置",
+            .traditionalChinese: "打開輔助使用設定",
+            .japanese: "アクセシビリティ設定を開く",
+            .korean: "손쉬운 사용 설정 열기",
+            .english: "Open Accessibility Settings",
+            .french: "Ouvrir les réglages d’accessibilité",
+            .german: "Bedienungshilfen öffnen",
+            .spanish: "Abrir ajustes de accesibilidad",
+            .arabic: "فتح إعدادات تسهيلات الاستخدام"
+        ],
+        .badgeUnavailable: [
+            .simplifiedChinese: "暂时无法读取程序坞角标",
+            .traditionalChinese: "暫時無法讀取 Dock 標記",
+            .japanese: "Dock のバッジを取得できません",
+            .korean: "Dock 배지를 읽을 수 없습니다",
+            .english: "Dock badges are unavailable",
+            .french: "Pastilles du Dock indisponibles",
+            .german: "Dock-Kennzeichen nicht verfügbar",
+            .spanish: "Globos del Dock no disponibles",
+            .arabic: "شارات Dock غير متاحة"
         ],
         .trackpadPinchBehavior: [
-            .simplifiedChinese: "向内捏合显示 LaunchSpace，向外张开隐藏。", .traditionalChinese: "向內捏合顯示 LaunchSpace，向外張開隱藏。", .japanese: "内側にピンチして LaunchSpace を表示し、外側に広げて非表示にします。1回のジェスチャにつき1回だけ実行されます。", .korean: "안쪽으로 오므리면 LaunchSpace가 표시되고 바깥쪽으로 펼치면 숨겨집니다. 한 번의 제스처에는 한 번만 실행됩니다.",
-            .english: "Pinch inward to show LaunchSpace and spread outward to hide it.", .french: "Pincez vers l’intérieur pour afficher LaunchSpace et écartez les doigts pour le masquer. Chaque geste ne se déclenche qu’une fois.", .german: "Nach innen zusammenziehen zeigt LaunchSpace, nach außen spreizen blendet es aus. Jede Geste wird nur einmal ausgelöst.", .spanish: "Junta los dedos para mostrar LaunchSpace y sepáralos para ocultarlo. Cada gesto se activa una sola vez.", .arabic: "اضمم الأصابع للداخل لإظهار LaunchSpace وافردها للخارج لإخفائه. يتم تشغيل كل إيماءة مرة واحدة."
+            .simplifiedChinese: "向内捏合打开，向外张开收起。松手前反向滑动可取消。",
+            .traditionalChinese: "向內捏合開啟，向外張開收起。放開前反向滑動可取消。",
+            .japanese: "ピンチインで開き、ピンチアウトで閉じます。指を離す前に戻すとキャンセルできます。",
+            .korean: "오므리면 열리고 펼치면 닫힙니다. 손을 떼기 전에 반대로 움직이면 취소됩니다.",
+            .english: "Pinch to open or spread to close. Reverse before lifting to cancel.",
+            .french: "Pincez pour ouvrir, écartez pour fermer. Inversez le geste avant de lever les doigts pour annuler.",
+            .german: "Zum Öffnen zusammenziehen, zum Schließen spreizen. Zum Abbrechen vor dem Loslassen umkehren.",
+            .spanish: "Pellizca para abrir y separa los dedos para cerrar. Invierte el gesto antes de soltarlos para cancelar.",
+            .arabic: "ضم أصابعك للفتح وباعد بينها للإغلاق. اعكس الحركة قبل رفع أصابعك للإلغاء."
         ],
         .trackpadReady: [
             .simplifiedChinese: "手势监听已启用", .traditionalChinese: "手勢監聽已啟用", .japanese: "ジェスチャ監視は有効です", .korean: "제스처 모니터링이 활성화됨",
@@ -479,8 +699,15 @@ extension AppSettings {
             .english: "Global trackpad gestures are unavailable on this device", .french: "Les gestes globaux du trackpad ne sont pas disponibles", .german: "Globale Trackpad-Gesten sind nicht verfügbar", .spanish: "Este dispositivo no admite gestos globales del trackpad", .arabic: "إيماءات لوحة التعقب العامة غير متاحة"
         ],
         .trackpadPrivateAPIHint: [
-            .simplifiedChinese: "该功能使用系统未公开的触控板接口；系统升级后可能需要重新适配。", .traditionalChinese: "此功能使用系統未公開的觸控式軌跡板介面；系統升級後可能需要重新調整。", .japanese: "この機能は非公開のトラックパッドインターフェイスを使用します。OS更新後に再調整が必要な場合があります。", .korean: "이 기능은 문서화되지 않은 트랙패드 인터페이스를 사용하며 macOS 업데이트 후 조정이 필요할 수 있습니다.",
-            .english: "This feature uses an undocumented trackpad interface and may require updates after a macOS upgrade.", .french: "Cette fonction utilise une interface de trackpad non documentée et peut nécessiter une mise à jour après macOS.", .german: "Diese Funktion verwendet eine undokumentierte Trackpad-Schnittstelle und muss nach macOS-Updates möglicherweise angepasst werden.", .spanish: "Esta función usa una interfaz del trackpad sin documentar y podría necesitar ajustes al actualizar macOS.", .arabic: "تستخدم هذه الميزة واجهة غير موثقة وقد تحتاج إلى تحديث بعد ترقية macOS."
+            .simplifiedChinese: "请使用 Mac 内置触控板或妙控板。手势依赖系统未公开的接口，更新 macOS 后可能需要重新适配。若手势不可用，可用上方设置的快捷键打开或收起启动台。",
+            .traditionalChinese: "請使用 Mac 內建觸控式軌跡板或巧控板。手勢使用未公開的系統介面，更新 macOS 後可能需要重新調整。若無法使用手勢，可用上方設定的快速鍵開啟或收起啟動台。",
+            .japanese: "Mac の内蔵トラックパッドまたは Magic Trackpad をお使いください。非公開のシステム機能を使うため、macOS の更新後に再調整が必要な場合があります。ジェスチャが使えないときは、上で設定したショートカットで開閉できます。",
+            .korean: "Mac 내장 트랙패드 또는 Magic Trackpad를 사용하세요. 비공개 시스템 인터페이스를 사용하므로 macOS 업데이트 후 조정이 필요할 수 있습니다. 제스처를 사용할 수 없으면 위에서 설정한 단축키로 런처를 열고 닫을 수 있습니다.",
+            .english: "Use a built-in Mac trackpad or Magic Trackpad. Gestures rely on an undocumented interface that may change after a macOS update. If gestures are unavailable, use the shortcut set above to show or hide the launcher.",
+            .french: "Utilisez le trackpad intégré du Mac ou un Magic Trackpad. Les gestes dépendent d’une interface non documentée qui peut changer après une mise à jour de macOS. Si les gestes sont indisponibles, utilisez le raccourci défini plus haut pour afficher ou masquer le lanceur.",
+            .german: "Verwende das integrierte Mac-Trackpad oder ein Magic Trackpad. Die Gesten nutzen eine undokumentierte Schnittstelle, die sich nach einem macOS-Update ändern kann. Falls Gesten nicht verfügbar sind, kannst du den Launcher mit dem oben festgelegten Kurzbefehl ein- und ausblenden.",
+            .spanish: "Usa el trackpad integrado del Mac o un Magic Trackpad. Los gestos dependen de una interfaz no documentada que puede cambiar al actualizar macOS. Si no están disponibles, usa el atajo configurado arriba para mostrar u ocultar el lanzador.",
+            .arabic: "استخدم لوحة التعقب المدمجة في Mac أو Magic Trackpad. تعتمد الإيماءات على واجهة غير موثقة قد تتغير بعد تحديث macOS. إذا تعذر استخدام الإيماءات، فاستخدم الاختصار المحدد أعلاه لإظهار المشغّل أو إخفائه."
         ],
         .systemAppsGestureConflictMessage: [
             .simplifiedChinese: "macOS 的“显示桌面”也在使用当前捏合手势。为避免同时打开两个启动器，LaunchSpace 已暂停该手势。请进入系统设置 > 触控板 > 更多手势，关闭“显示桌面”；旧版系统可能显示为 Launchpad 或 App。", .traditionalChinese: "macOS 的「顯示桌面」也在使用目前的捏合手勢。為避免同時開啟兩個啟動器，LaunchSpace 已暫停此手勢。請前往系統設定 > 觸控式軌跡板 > 更多手勢，關閉「顯示桌面」；舊版系統可能顯示為 Launchpad 或 App。", .japanese: "macOS の「デスクトップを表示」も現在のピンチジェスチャを使用しています。2つのランチャーが同時に開かないよう、LaunchSpace はこのジェスチャを一時停止しました。「システム設定」>「トラックパッド」>「その他のジェスチャ」で「デスクトップを表示」をオフにしてください。旧バージョンでは Launchpad または Apps と表示される場合があります。", .korean: "macOS의 ‘데스크탑 보기’도 현재 오므리기 제스처를 사용합니다. 두 런처가 동시에 열리지 않도록 LaunchSpace가 이 제스처를 일시 중지했습니다. 시스템 설정 > 트랙패드 > 추가 제스처에서 ‘데스크탑 보기’를 끄십시오. 이전 버전에서는 Launchpad 또는 앱으로 표시될 수 있습니다.",
@@ -651,15 +878,6 @@ extension AppSettings {
         .moveToTrashMessage: [
             .simplifiedChinese: "应用“%@”将移到废纸篓，并从 LaunchSpace 中移除。", .traditionalChinese: "App「%@」將移到垃圾桶，並從 LaunchSpace 中移除。", .japanese: "アプリ「%@」はゴミ箱に移動し、LaunchSpace から削除されます。", .korean: "‘%@’ 앱이 휴지통으로 이동하고 LaunchSpace에서 제거됩니다.",
             .english: "The app “%@” will be moved to the Trash and removed from LaunchSpace.", .french: "L’app « %@ » sera placée dans la corbeille et retirée de LaunchSpace.", .german: "Die App „%@“ wird in den Papierkorb verschoben und aus LaunchSpace entfernt.", .spanish: "La app «%@» se moverá a la papelera y se quitará de LaunchSpace.", .arabic: "سيُنقل تطبيق «%@» إلى سلة المهملات ويُزال من LaunchSpace."
-        ],
-        .trashGrantPrompt: [
-            .simplifiedChinese: "请选择“%@”，允许 LaunchSpace 将它移到废纸篓。", .traditionalChinese: "請選取「%@」，允許 LaunchSpace 將它移到垃圾桶。",
-            .english: "Select “%@” to allow LaunchSpace to move it to the Trash.",
-            .japanese: "「%@」を選択して、LaunchSpace がゴミ箱に移動できるようにしてください。", .korean: "LaunchSpace가 ‘%@’을(를) 휴지통으로 옮길 수 있도록 해당 앱을 선택하세요.",
-            .french: "Sélectionnez « %@ » pour autoriser LaunchSpace à placer cette app dans la corbeille.",
-            .german: "Wähle „%@“ aus, damit LaunchSpace die App in den Papierkorb bewegen darf.",
-            .spanish: "Selecciona «%@» para permitir que LaunchSpace la mueva a la papelera.",
-            .arabic: "حدّد «%@» للسماح لـ LaunchSpace بنقله إلى سلة المهملات."
         ],
         .trashFinderFallback: [
             .simplifiedChinese: "macOS 未允许移动“%@”。请在访达中显示它，按 ⌘⌫ 移到废纸篓。如需管理员确认，请按系统提示操作。",

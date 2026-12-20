@@ -5,6 +5,78 @@ import XCTest
 
 @MainActor
 final class PanelPresentationTests: XCTestCase {
+    func testOnlyDockSideHandsOffBeforeTheWindowBoundary() {
+        let screen = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        let size = CGSize(width: 1440, height: 775)
+        let edges = [CGPoint(x: 12, y: 300), CGPoint(x: 1428, y: 300), CGPoint(x: 720, y: 12)]
+        for (index, side) in [CGRectEdge.minXEdge, .maxXEdge, .minYEdge].enumerated() {
+            let visible = screen.divided(atDistance: 80, from: side).remainder
+            let bounds = ApplicationDrag.internalDragBounds(size: size, screen: screen, visible: visible)
+            XCTAssertTrue(bounds.contains(CGPoint(x: 720, y: 760)))
+            for (edge, point) in edges.enumerated() {
+                XCTAssertEqual(bounds.contains(point), edge != index)
+            }
+        }
+    }
+
+    func testDragCanReturnThroughAnyEdgeAndCancelBeforeNextGesture() {
+        let panel = OrbitPadPanel(content: NSView())
+        panel.resize(to: CGRect(x: 100, y: 200, width: 900, height: 540))
+        let stage = panel.stage
+        let point = CGPoint(x: 120, y: 190)
+        XCTAssertNil(stage.location(from: panel, at: point))
+        var ends = 0
+        var handoffs = 0
+        for _ in 0..<2 {
+            stage.beginExport { event in
+                if case .end = event { ends += 1 }
+                if case .systemImageReady = event { handoffs += 1 }
+            }
+            XCTAssertEqual(handoffs, ends)
+            stage.systemImageMoved()
+            stage.systemImageMoved()
+            XCTAssertTrue(panel.exportingApplication)
+            XCTAssertNil(stage.location(from: nil, at: point))
+            XCTAssertNil(stage.location(from: NSView(), at: point))
+            for outside in [CGPoint(x: -1, y: 100), CGPoint(x: 901, y: 100),
+                            CGPoint(x: 200, y: -1), CGPoint(x: 200, y: 541)] {
+                XCTAssertNil(stage.location(from: panel, at: outside))
+                XCTAssertEqual(stage.location(from: panel, at: point), CGPoint(x: 120, y: 350))
+            }
+            stage.endExport()
+            stage.endExport()
+            XCTAssertFalse(panel.exportingApplication)
+            XCTAssertNil(stage.location(from: panel, at: point))
+        }
+        XCTAssertEqual(ends, 2)
+        XCTAssertEqual(handoffs, 2)
+    }
+
+    func testExternalDragPublishesOneFileURLWithoutMoveOrDelete() throws {
+        let app = AppItem(bundleIdentifier: "test.application", displayName: "Sample",
+                          bundleURL: Bundle.main.bundleURL, isSystemApp: true)
+        let item = try XCTUnwrap(ApplicationDrag.item(for: app, center: CGPoint(x: 125, y: 64), size: 72))
+        XCTAssertEqual(item.draggingFrame, CGRect(x: 89, y: 28, width: 72, height: 72))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let writer = try XCTUnwrap(item.item as? NSURL)
+        XCTAssertTrue(board.writeObjects([writer]))
+        XCTAssertEqual(board.pasteboardItems?.count, 1)
+        let file = try XCTUnwrap(board.string(forType: .fileURL))
+        XCTAssertEqual(URL(string: file)?.path, app.bundleURL.path)
+        XCTAssertTrue(NSItemProvider(object: writer).hasItemConformingToTypeIdentifier("public.file-url"))
+        let options = ApplicationDrag.operations(for: .outsideApplication)
+        XCTAssertTrue(options.contains(.link))
+        XCTAssertTrue(options.intersection([.move, .delete]).isEmpty)
+        XCTAssertEqual(ApplicationDrag.operations(for: .withinApplication), .generic)
+        var unavailable = app
+        unavailable.isHidden = true
+        XCTAssertNil(ApplicationDrag.fileURL(for: unavailable))
+        unavailable.isHidden = false
+        unavailable.bundleURL = URL.temporaryDirectory.appending(path: UUID().uuidString + ".app")
+        XCTAssertNil(ApplicationDrag.fileURL(for: unavailable))
+    }
+
     func testTypeToSearchLeavesCommandsNavigationAndEditingKeysAlone() throws {
         func starts(_ text: String, flags: NSEvent.ModifierFlags = []) throws -> Bool {
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
@@ -96,6 +168,16 @@ final class PanelPresentationTests: XCTestCase {
         XCTAssertEqual(DockReopenIntent.resolve(visible: false, closing: false, pending: false, outsidePress: true), .alreadyDismissing)
         XCTAssertEqual(DockReopenIntent.resolve(visible: false, closing: false, pending: false, outsidePress: false), .show)
         XCTAssertEqual(DockReopenIntent.resolve(visible: false, closing: false, pending: true, outsidePress: false), .hide)
+    }
+
+    func testBackgroundLauncherOnlyEnablesActivationForSettings() {
+        // The runtime policy alone does not prevent Launch Services from
+        // activating the process before delivering a Dock reopen.
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool, true)
+        XCTAssertEqual(LauncherActivation.policy(background: true, settingsOpen: false), .prohibited)
+        XCTAssertEqual(LauncherActivation.policy(background: true, settingsOpen: true), .accessory)
+        XCTAssertEqual(LauncherActivation.policy(background: false, settingsOpen: false), .regular)
+        XCTAssertEqual(LauncherActivation.policy(background: false, settingsOpen: true), .regular)
     }
 
     func testDockActivationCanPrecedeOrFollowTheFade() {
@@ -194,6 +276,30 @@ final class PanelPresentationTests: XCTestCase {
             let autoHidden = AppDelegate.statusMenuAnchor(button: frame, bar: bar, visibleTop: top)
             XCTAssertLessThan(autoHidden.y + menuTopPadding, bar.minY)
         }
+    }
+
+    func testStatusButtonUsesThePressStateEvenIfFocusChangesBeforeRelease() {
+        func intent(visible: Bool, closing: Bool = false, pending: Bool = false,
+                    handled: Bool = false) -> StatusItemIntent {
+            StatusItemIntent.resolve(visible: visible, closing: closing, pending: pending, alreadyHandled: handled)
+        }
+        XCTAssertEqual(intent(visible: false), .open)
+        XCTAssertEqual(intent(visible: true), .close)
+        XCTAssertEqual(intent(visible: false, pending: true), .close)
+        XCTAssertEqual(intent(visible: true, closing: true, handled: true), .ignore)
+        XCTAssertEqual(intent(visible: false, handled: true), .ignore)
+        // A separate quick click during the fade should reverse it.
+        XCTAssertEqual(intent(visible: true, closing: true), .open)
+    }
+
+    func testPreviewUpdatesWhenEditingSuppressesNotificationBadges() {
+        let geometry = GridGeometry.resolve(forPanel: CGSize(width: 846, height: 592))
+        let item = AppItem(bundleIdentifier: "test.badge", displayName: "Badge",
+                           bundleURL: Bundle.main.bundleURL, isSystemApp: false)
+        let page = Page(items: [.app(item)])
+        let preview = PagePreview(page: page, geometry: geometry, hiddenID: nil, isEditing: false)
+        XCTAssertNotEqual(preview, PagePreview(page: page, geometry: geometry, hiddenID: nil, isEditing: true))
+        XCTAssertEqual(preview, PagePreview(page: page, geometry: geometry, hiddenID: nil, isEditing: false))
     }
 
     func testMenuBarPressIsHandledOnceEvenWhenFocusChangedFirst() throws {

@@ -42,6 +42,75 @@ final class GridDragOperationTests: XCTestCase {
         }
     }
 
+    func testCancelKeepsOnlyTheLiftedImageUntilLanding() {
+        let a = app("A"), b = app("B")
+        let pages = [Page(items: [a, b])]
+        let session = GridDragSession()
+        let operation = GridDragOperation(item: a, pages: pages, page: 0)
+        session.begin(operation, offset: .zero, homeOffset: 0, folderOffset: 0)
+        let pointer = CGPoint(x: 316, y: 102)
+        session.move(to: pointer)
+        operation.preview(.reorder(b.id))
+        XCTAssertNotEqual(operation.pages, pages)
+        XCTAssertTrue(session.cancelProjection(allowReturn: true, homeOffset: 0, folderOffset: 0))
+        XCTAssertFalse(session.isDragging)
+        XCTAssertEqual(session.appearance.itemID, a.id)
+        XCTAssertEqual(session.item, a)
+        XCTAssertEqual(session.position, pointer)
+        XCTAssertEqual(operation.original, pages)
+        session.land(at: .zero, reduceMotion: true)
+        XCTAssertNil(session.appearance.itemID)
+        XCTAssertNil(session.item)
+    }
+
+    func testCancelSkipsReturnAfterExportScrollOrFolderChange() {
+        let a = app("A")
+        let target = GridItem.folder(folder(["B", "C"]))
+        let session = GridDragSession()
+        func start() -> GridDragOperation {
+            let operation = GridDragOperation(item: a, pages: [Page(items: [a, target])], page: 0, vertical: true)
+            session.begin(operation, offset: .zero, homeOffset: 20, folderOffset: 0)
+            return operation
+        }
+        func cancel(offset: CGFloat = 20) {
+            XCTAssertFalse(session.cancelProjection(allowReturn: true, homeOffset: offset, folderOffset: 0))
+            XCTAssertNil(session.item)
+            XCTAssertNil(session.appearance.itemID)
+            XCTAssertFalse(session.isExporting)
+        }
+        _ = start()
+        session.isExporting = true
+        cancel()
+        _ = start()
+        cancel(offset: 120)
+        let operation = start()
+        XCTAssertNotNil(operation.enterFolder(target.id, at: .zero))
+        cancel()
+    }
+
+    func testExternalDragClearsHoverAndAllowsNextReorder() async throws {
+        let a = app("A"), b = app("B")
+        let pages = [Page(items: [a, b])]
+        let session = GridDragSession()
+        for vertical in [false, true] {
+            let operation = GridDragOperation(item: a, pages: pages, page: 0, vertical: vertical)
+            session.begin(operation, offset: .zero, homeOffset: 0, folderOffset: 0)
+            XCTAssertFalse(session.isExporting)
+            session.track(.hover(b.id, insertion: b.id)) { _ in XCTFail("Stale hover") }
+            session.isExporting = true
+            session.track(.inactive) { _ in XCTFail("Unexpected effect") }
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertFalse(session.appearance.armed)
+            XCTAssertEqual(operation.pages, pages)
+            XCTAssertEqual(try drop(operation, on: .reorder(b.id)).pages.first?.items, [b, a])
+            XCTAssertEqual(operation.original, pages)
+            session.finish()
+            XCTAssertFalse(session.isDragging)
+            XCTAssertFalse(session.isExporting)
+            XCTAssertNil(session.item)
+        }
+    }
+
     func testPassingOverNeighborDoesNotTriggerPrematureReorder() async throws {
         let a = app("A"), b = app("B")
         let drag = GridDragOperation(item: a, pages: [Page(items: [a, b])], page: 0)

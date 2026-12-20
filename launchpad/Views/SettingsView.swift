@@ -203,6 +203,8 @@ struct SettingsView: View {
                     .toggleStyle(.switch).labelsHidden()
                     .accessibilityIdentifier("settings.showFrequentApps")
             }
+            SettingsDivider()
+            DockBadgeSettings(settings: settings)
         }
 
         section(.systemIntegration) {
@@ -227,6 +229,28 @@ struct SettingsView: View {
             SettingsRow(text: settings.text(.showMenuBarIcon), symbol: "menubar.rectangle", tint: .gray) {
                 Toggle(settings.text(.showMenuBarIcon), isOn: $settings.showMenuBarIcon)
                     .toggleStyle(.switch).labelsHidden()
+            }
+            SettingsDivider()
+            SettingsRow(text: settings.text(.backgroundMode), symbol: "macwindow", tint: .indigo) {
+                Toggle(settings.text(.backgroundMode), isOn: $settings.runInBackground)
+                    .toggleStyle(.switch).labelsHidden()
+                    .accessibilityIdentifier("settings.runInBackground")
+                    .accessibilityHint(settings.text(.backgroundModeHint))
+            }
+            Text(settings.text(.backgroundModeHint))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 52).padding(.trailing, 16).padding(.bottom, 14)
+            if settings.runInBackground {
+                DockShortcutSettings(settings: settings)
+            }
+            if settings.runInBackground && !settings.showMenuBarIcon {
+                SettingsDivider()
+                SettingsActionRow(text: settings.text(.quit), symbol: "power", tint: .gray, accessory: nil) {
+                    NSApp.terminate(nil)
+                }
             }
         }
     }

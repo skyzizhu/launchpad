@@ -617,7 +617,21 @@ final class launchpadTests: XCTestCase {
     }
 
     @MainActor
-    func testTrashAuthorizationRetriesOnlyTheConfirmedBundleOnce() async throws {
+    func testTrashServiceRefusesBundlesOutsideApplicationFolders() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "Fixture.app")
+        try makeTestApplication(at: url, bundleIdentifier: "test.fixture")
+        let target = try XCTUnwrap(TrashTarget(url: url, identifier: "test.fixture"))
+        do {
+            try await LauncherService.moveToTrash(target)
+            XCTFail("The service must reject a bundle outside its application roots")
+        } catch LauncherError.trashFailed {}
+        XCTAssertTrue(target.matches(url))
+    }
+
+    @MainActor
+    func testConfirmedTrashRejectsReplacedOrUnrelatedApplications() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(path: "Sample.app")
@@ -626,44 +640,26 @@ final class launchpadTests: XCTestCase {
         try makeTestApplication(at: other, bundleIdentifier: "test.other")
         let app = AppItem(bundleIdentifier: "test.sample", displayName: "Sample", bundleURL: url, isSystemApp: false)
         let request = try XCTUnwrap(TrashRequest(app))
-        XCTAssertFalse(request.matches(other))
-        XCTAssertFalse(TrashRequest.needsAccess(CocoaError(.userCancelled)))
-        XCTAssertFalse(TrashRequest.needsAccess(CocoaError(.fileNoSuchFile)))
-        XCTAssertTrue(TrashRequest.needsAccess(NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+        XCTAssertFalse(request.target.matches(other))
+        XCTAssertFalse(TrashTarget.needsAccess(CocoaError(.userCancelled)))
+        XCTAssertFalse(TrashTarget.needsAccess(CocoaError(.fileNoSuchFile)))
+        XCTAssertTrue(TrashTarget.needsAccess(NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
             userInfo: [NSUnderlyingErrorKey: POSIXError(.EPERM)])))
-        var attempts = 0
-        var prompts = 0
-        try await request.perform {
-            prompts += 1
-            return url
-        } recycle: { target in
-            XCTAssertEqual(target, url)
-            attempts += 1
-            if attempts == 1 { throw CocoaError(.fileWriteNoPermission) }
-        }
-        XCTAssertEqual(attempts, 2)
-        XCTAssertEqual(prompts, 1)
-        attempts = 0
-        do {
-            try await request.perform { other } recycle: { _ in
-                attempts += 1
-                throw POSIXError(.EACCES)
-            }
-            XCTFail("Unrelated selections must not be recycled")
-        } catch LauncherError.trashFailed {}
-        XCTAssertEqual(attempts, 1)
-        do {
-            try await request.perform {
-                try FileManager.default.moveItem(at: url, to: root.appending(path: "Previous.app"))
-                try FileManager.default.moveItem(at: other, to: url)
-                return url
-            } recycle: { _ in
-                attempts += 1
-                throw CocoaError(.fileWriteNoPermission)
-            }
-            XCTFail("A replacement at the same path must not be recycled")
-        } catch LauncherError.trashFailed {}
-        XCTAssertEqual(attempts, 2)
+        let encoded = try JSONEncoder().encode(request.target)
+        let target = try JSONDecoder().decode(TrashTarget.self, from: encoded)
+        XCTAssertEqual(target.validatedURL(in: [root])?.path, url.path)
+        XCTAssertNil(target.validatedURL(in: [root.appending(path: "Elsewhere")]))
+        let mismatched = try XCTUnwrap(TrashTarget(url: url, identifier: "test.fake"))
+        XCTAssertNil(mismatched.validatedURL(in: [root]))
+        let alias = root.appending(path: "Alias.app")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: url)
+        XCTAssertNil(TrashTarget(url: alias, identifier: "test.sample"))
+        XCTAssertNil(TrashTarget(url: url, identifier: "com.apple.Safari"))
+        XCTAssertNil(TrashTarget(url: url, identifier: "com.iashes.launchpad"))
+        try FileManager.default.moveItem(at: url, to: root.appending(path: "Previous.app"))
+        try makeTestApplication(at: url, bundleIdentifier: "test.sample")
+        XCTAssertFalse(target.matches(url))
+        XCTAssertNil(target.validatedURL(in: [root]))
     }
 
     @MainActor
@@ -788,20 +784,18 @@ final class launchpadTests: XCTestCase {
         next.togglePin(c)
         let request = try XCTUnwrap(TrashRequest(a))
         do {
-            try await request.perform { throw CocoaError(.userCancelled) } recycle: { _ in
-                try await next.trash(a) { _ in throw CocoaError(.fileWriteNoPermission) }
-            }
-            XCTFail("Cancelling access must not commit a removal")
+            try await next.trash(request) { _ in throw CocoaError(.userCancelled) }
+            XCTFail("Cancellation must not commit a removal")
         } catch CocoaError.userCancelled {}
         XCTAssertEqual(next.pages, before)
         XCTAssertEqual(next.highlights.pinned.map(\.id), [a.id, c.id])
         do {
-            try await next.trash(a) { _ in throw CocoaError(.fileWriteNoPermission) }
+            try await next.trash(request) { _ in throw CocoaError(.fileWriteNoPermission) }
             XCTFail("Permission failure should reach the UI")
         } catch CocoaError.fileWriteNoPermission {}
         XCTAssertEqual(next.pages, before)
         XCTAssertEqual(next.highlights.pinned.map(\.id), [a.id, c.id])
-        try await next.trash(a) { url in XCTAssertEqual(url, a.bundleURL) }
+        try await next.trash(request) { target in XCTAssertEqual(target.path, a.bundleURL.path) }
         XCTAssertEqual(next.highlights.pinned.map(\.id), [c.id])
         XCTAssertEqual(next.pages[0].items.first?.folder?.name, "Group")
         next.hideFromGrid(itemId: GridItem.app(c).id)
@@ -998,6 +992,26 @@ final class launchpadTests: XCTestCase {
             ),
             2
         )
+    }
+
+    func testTrackpadFrameIgnoresInactiveContactsAndReleasesThePreviousGesture() {
+        var router = TrackpadFrameRouter()
+        router.configure(.fourFingerPinch, devices: [1])
+        func frame(_ scale: Float, _ time: Double) -> TrackpadGestureAction? {
+            let touches = makeTouches(count: 4, scale: scale)
+            return router.consume(device: 1, timestamp: time, count: 5) { index in
+                index == 0 ? nil : touches[index - 1]
+            }?.action
+        }
+        XCTAssertNil(frame(1, 1))
+        XCTAssertEqual(frame(0.6, 1.1), .show)
+        XCTAssertNil(router.consume(device: 1, timestamp: 1.2, count: 4) { _ in nil })
+        XCTAssertNil(frame(0.6, 2))
+        XCTAssertEqual(frame(1, 2.1), .hide)
+        XCTAssertNil(router.consume(device: 2, timestamp: 3, count: 1) { _ in
+            XCTFail("Must not read a disconnected device's frame")
+            return nil
+        })
     }
 
     func testTrackpadReconnectRequiresFreshContactAndGestureBaseline() {

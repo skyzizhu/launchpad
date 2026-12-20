@@ -13,6 +13,21 @@ extension EnvironmentValues {
     @Entry var presentedFolderID: UUID?
 }
 
+/// A faint fill alone can disappear over light wallpaper or a tinted glass panel.
+struct GridSelectionHighlight: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let width: CGFloat = contrast == .increased ? 3 : 2
+        shape.fill(Color.accentColor.opacity(0.22))
+            .overlay { shape.strokeBorder(.white.opacity(0.8), lineWidth: width + 1) }
+            .overlay { shape.strokeBorder(Color.accentColor, lineWidth: width) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Exclude the transparent margins and shadow around macOS icon artwork.
 struct LaunchIconShape: Shape {
     static let artworkRatio: CGFloat = 104.0 / 128.0
@@ -102,10 +117,7 @@ struct AppIconView: View, Equatable {
         .wiggle(active: isEditing, phase: phase)
         .padding(.vertical, geometry.verticalPadding)
         .contentShape(Rectangle())
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(cellHighlightColor)
-        )
+        .background { if isSelected { GridSelectionHighlight() } }
         .animation(dropAnimation, value: isDropTarget)
         .animation(dropAnimation, value: isFolderMergeCandidate)
         .animation(dropAnimation, value: isFolderMergeTarget)
@@ -165,11 +177,6 @@ struct AppIconView: View, Equatable {
         return 1
     }
 
-    private var cellHighlightColor: Color {
-        if isSelected { return Color.accentColor.opacity(0.22) }
-        return .clear
-    }
-
     // MARK: - Subviews
 
     private var isNew: Bool { item.isNew(in: newAppIDs) }
@@ -210,7 +217,9 @@ struct AppIconView: View, Equatable {
                 .scaleEffect(forming ? preview.edge / size : 1)
                 .offset(x: forming ? preview.center(0).x - edge / 2 : 0)
 
-            if isNew && !isEditing && !forming { NewAppBadge() }
+            if !isEditing && !forming {
+                GridIconBadge(item: item, isNew: isNew)
+            }
         }
         .frame(width: geometry.iconSize, height: geometry.iconSize)
         .background {

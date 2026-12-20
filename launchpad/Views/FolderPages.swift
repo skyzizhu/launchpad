@@ -94,6 +94,7 @@ struct FolderPages<Content: View>: View {
         switch action {
         case .step(let step): select(page + step)
         case .offset(let distance):
+            if pageIsStable { OrbitPadPanel.dismissToolTips() }
             motion.track(distance: distance, width: width, count: count)
         case .release(let distance, let speed):
             let next = motion.destination(distance: distance, speed: speed, width: width, count: count)
@@ -109,6 +110,7 @@ struct FolderPages<Content: View>: View {
     }
 
     private func settle(_ next: Int, velocity: CGFloat? = nil) {
+        if motion.position != CGFloat(next) { OrbitPadPanel.dismissToolTips() }
         if reduceMotion || !enabled {
             motion = PagingMotion(page: next)
         } else {

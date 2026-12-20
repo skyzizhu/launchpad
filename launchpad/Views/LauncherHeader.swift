@@ -86,6 +86,7 @@ struct LauncherHeader: View {
     let onLaunch: (AppItem) -> Void
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var icons: IconCache
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.launcherMaterial) private var material
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -178,10 +179,15 @@ struct LauncherHeader: View {
     private func shortcut(_ app: AppItem, title: String, new: Bool, showNames: Bool) -> some View {
         Button { onLaunch(app) } label: {
             HStack(spacing: 2) {
-                Image(nsImage: icons.appIcon(for: app))
+                Image(nsImage: icons.shortcutIcon(for: app, displayScale: displayScale))
                     .resizable()
+                    .interpolation(.high)
+                    .antialiased(true)
                     .scaledToFit()
-                    .frame(width: 32, height: 32)
+                    .frame(width: IconCache.shortcutPoints, height: IconCache.shortcutPoints)
+                    .overlay(alignment: .topTrailing) {
+                        if !new { DockBadgeView(app: app, compact: true) }
+                    }
                     .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
                     .overlay(alignment: .topTrailing) {
@@ -202,6 +208,7 @@ struct LauncherHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ShortcutStyle())
+        .applicationFileDrag(app)
         .fixedSize(horizontal: true, vertical: false)
         .help(app.displayName)
         .accessibilityLabel("\(title), \(app.displayName)")

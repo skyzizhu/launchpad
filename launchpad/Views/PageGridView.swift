@@ -152,16 +152,18 @@ enum GridDropPolicy {
     }
 }
 
-/// Pages crossed during a flick only need artwork and titles. Reuse the
+/// Pages crossed during a flick only need artwork, badges and titles. Reuse the
 /// precise drag geometry without building gesture handlers or a lazy grid.
 struct PagePreview: View, Equatable {
     let page: Page
     let geometry: GridGeometry
     let hiddenID: String?
+    let isEditing: Bool
     @Environment(\.newAppIDs) private var newAppIDs
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.page == rhs.page && lhs.geometry == rhs.geometry && lhs.hiddenID == rhs.hiddenID
+            && lhs.isEditing == rhs.isEditing
     }
 
     var body: some View {
@@ -176,7 +178,9 @@ struct PagePreview: View, Equatable {
                             .frame(width: size, height: size)
                             .shadow(color: .black.opacity(0.32), radius: 3, y: 2)
                             .overlay(alignment: .topTrailing) {
-                                if item.isNew(in: newAppIDs) { NewAppBadge() }
+                                if !isEditing {
+                                    GridIconBadge(item: item, isNew: item.isNew(in: newAppIDs))
+                                }
                             }
                         GridIconTitle(name: item.displayName, geometry: geometry)
                             .frame(width: geometry.labelWidth, height: geometry.labelHeight)

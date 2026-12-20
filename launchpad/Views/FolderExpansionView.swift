@@ -422,9 +422,8 @@ private struct FolderAppIcon: View, Equatable {
                 .scaledToFit()
                 .frame(width: metrics.iconSize, height: metrics.iconSize)
                 .overlay(alignment: .topTrailing) {
-                    if newAppIDs.contains(app.id) {
-                        NewAppBadge().modifier(FolderFade(progress: expanded ? 1 : 0, layer: .grid, reduceMotion: reduceMotion))
-                    }
+                    GridIconBadge(item: .app(app), isNew: newAppIDs.contains(app.id))
+                        .modifier(FolderFade(progress: expanded ? 1 : 0, layer: .grid, reduceMotion: reduceMotion))
                 }
                 .contentShape(LaunchIconShape())
                 .onTapGesture { launch(app) }
@@ -440,10 +439,7 @@ private struct FolderAppIcon: View, Equatable {
                 .modifier(FolderFade(progress: expanded ? 1 : 0, layer: .grid, reduceMotion: reduceMotion))
         }
         .frame(width: metrics.itemWidth, height: metrics.itemHeight)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(expanded && selected ? Color.accentColor.opacity(0.22) : .clear)
-        )
+        .background { if expanded && selected { GridSelectionHighlight() } }
         .scaleEffect(!reduceMotion && pressed ? 0.96 : 1)
         .animation(reduceMotion ? nil : LaunchpadAnimation.launchPressAnimation, value: pressed)
         .opacity(lifted ? 0 : 1)

@@ -72,6 +72,9 @@ struct OrbitPadRootView: View {
                 .onReceive(NotificationCenter.default.publisher(for: .orbitPadActivateSelection)) { _ in
                     activateKeyboardSelection()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .orbitPadDragOutside)) { note in
+                    if let event = note.object as? NSEvent { exportDraggedApplication(event) }
+                }
                 .onReceive(NotificationCenter.default.publisher(for: .orbitPadWillDismissPanel)) { _ in
                     // Freeze a partially swiped page while the entire window fades.
                     isPresented = false
@@ -207,7 +210,7 @@ struct OrbitPadRootView: View {
     private func handleEscape() {
         if gridDragSession.isDragging || pagerInteraction.pointerRoute == .paging {
             gridDragSession.cancelled = true
-            cancelDrag()
+            cancelDrag(returnToOrigin: true)
             if pagerInteraction.pointerRoute == .paging {
                 pagerInteraction.pointerRoute = .undecided
                 finishPage(distance: 0, velocity: 0, width: pageWidth)
@@ -229,6 +232,8 @@ struct OrbitPadRootView: View {
     private func resetTransientStateForPresentation() {
         actions.resetLaunch()
         cancelDrag()
+        gridDragSession.cancelled = false
+        pagerInteraction.pointerRoute = .undecided
         applySearchText("")
         actions.clearAlerts()
         viewModel.selection = nil
