@@ -10,21 +10,22 @@ struct DockShortcutSettings: View {
     private enum Monitoring { case paused, confirming, watching }
 
     private var monitoring: Monitoring {
-        guard settings.runInBackground, rowVisible, store.settingsWindowVisible else { return .paused }
+        // The Finder shortcut reflects Dock membership even with background mode off.
+        guard rowVisible, store.settingsWindowVisible else { return .paused }
         return store.status == .saved ? .confirming : .watching
     }
 
     @ViewBuilder private var backgroundAccessory: some View {
-        if settings.runInBackground && !store.busy {
+        if !store.busy {
             switch store.status {
             case .pinned:
                 SettingsStatus(text: settings.text(.addedToDock), kind: .complete, identifier: "settings.dockPinned")
-            case .needsInstall, .unavailable:
+            case .available, .otherCopy, .needsInstall, .unavailable:
                 SettingsSystemLink(title: settings.text(.showInFinder), showsBackground: true) {
-                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                    LauncherService.showInFinder(Bundle.main.bundleURL)
                 }
                 .accessibilityIdentifier("settings.showInFinder")
-            default:
+            case .saved, nil:
                 EmptyView()
             }
         }

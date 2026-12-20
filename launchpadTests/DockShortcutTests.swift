@@ -68,11 +68,19 @@ final class DockShortcutTests: XCTestCase {
     }
 
     func testVisibleBackgroundRowChecksDockWithoutReactivatingSettings() async throws {
+        try await checkVisibleDockStatus(background: true)
+    }
+
+    func testFinderShortcutChecksDockEvenWithBackgroundModeOff() async throws {
+        try await checkVisibleDockStatus(background: false)
+    }
+
+    private func checkVisibleDockStatus(background: Bool) async throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let settings = AppSettings(defaults: defaults)
-        settings.runInBackground = true
+        settings.runInBackground = background
         let store = DockShortcutStore()
         let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 560, height: 220),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
