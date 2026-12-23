@@ -112,6 +112,7 @@ final class PanelPresentationTests: XCTestCase {
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.contentView = NSHostingView(rootView: icon)
+        panel.animationBehavior = .none
         panel.ignoresMouseEvents = true
         panel.alphaValue = 0
         panel.orderBack(nil)

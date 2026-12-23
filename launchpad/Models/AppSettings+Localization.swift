@@ -173,10 +173,10 @@ extension AppSettings {
         case applicationVersion
         case dataAndPrivacy
         case privacyPolicy
-        case openOrbitPad
+        case openOrbitPad, dismissLauncher
         case quit
         case latestApps, newlyInstalled, frequentApps, newBadge
-        case pinApp, unpinApp, pinnedApps
+        case pinApp, unpinApp, pinnedApps, excludeFrequent, allowFrequent
         case search
         case clearSearch
         case searchHint
@@ -196,6 +196,12 @@ extension AppSettings {
         case moveToTrash
         case cancel
         case moveToTrashMessage
+        case trashInUse
+        case trashReadOnly
+        case trashServiceUnavailable
+        case appManagement
+        case trashAutomationDenied
+        case openAutomation
         case trashFinderFallback
         case unableToMoveToTrash
         case ok

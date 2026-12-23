@@ -10,6 +10,9 @@ import XCTest
 @testable import OrbitPad
 
 final class launchpadTests: XCTestCase {
+    // Fixture bundles are renamed or deleted as soon as a scan finishes.
+    // Keep speculative rendering out of Launch Services and the shared cache.
+    @MainActor private lazy var fixtureIcons = IconCache { _, _ in nil }
 
     func testLandscapeAndPortraitMarginsAreProportional() {
         let wide = CGRect(x: 0, y: 0, width: 1920, height: 1080)
@@ -560,6 +563,47 @@ final class launchpadTests: XCTestCase {
     }
 
     @MainActor
+    func testInPlaceUpdateRefreshesArtworkWithoutMovingOrRediscoveringTheApp() async throws {
+        let id = UUID().uuidString
+        let base = URL.temporaryDirectory.appending(path: id)
+        let root = base.appending(path: "Applications")
+        let url = root.appending(path: "Editor.app")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let repository = LayoutRepository(directory: base.appending(path: "Saved"))
+        defer {
+            repository.flush()
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: base)
+        }
+        try makeTestApplication(at: url, bundleIdentifier: "test.editor")
+        let refreshed = expectation(description: "Artwork reloaded after update")
+        var renders = 0
+        let cache = IconCache { _, _ in
+            renders += 1
+            if renders == 2 { refreshed.fulfill() }
+            return nil
+        }
+        let model = OrbitPadViewModel(catalog: AppCatalogService(searchRoots: [root]),
+                                      repository: repository, defaults: defaults, icons: cache)
+        await model.bootstrap()
+        let original = try XCTUnwrap(model.pages.first?.items.first?.app)
+        let page = model.pages.first?.id
+        _ = cache.appIcon(for: original)
+        model.togglePin(original)
+        let changed = try XCTUnwrap(original.bundleModifiedAt).addingTimeInterval(-60)
+        try FileManager.default.setAttributes([.modificationDate: changed], ofItemAtPath: url.path)
+        await model.refreshCatalog()
+        let current = try XCTUnwrap(model.pages.first?.items.first?.app)
+        XCTAssertEqual(model.pages.first?.id, page)
+        XCTAssertEqual(current.id, original.id)
+        XCTAssertNotEqual(current.bundleModifiedAt, original.bundleModifiedAt)
+        XCTAssertEqual(model.highlights.pinned, [current])
+        XCTAssertTrue(model.highlights.newIDs.isEmpty)
+        _ = cache.appIcon(for: current)
+        await fulfillment(of: [refreshed], timeout: 2)
+    }
+
+    @MainActor
     func testManualSlotsSurviveRelaunchNewAppsAndTemporaryRemoval() async throws {
         let fm = FileManager.default
         let suite = UUID().uuidString
@@ -575,7 +619,7 @@ final class launchpadTests: XCTestCase {
         for name in ["Alpha", "Beta", "Gamma"] {
             try makeTestApplication(at: root.appending(path: name + ".app"), bundleIdentifier: "test." + name)
         }
-        let first = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults)
+        let first = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
         await first.bootstrap()
         let items = try XCTUnwrap(first.pages.first?.items)
         XCTAssertEqual(items.count, 3)
@@ -589,7 +633,7 @@ final class launchpadTests: XCTestCase {
         let offline = base.appending(path: "Offline", directoryHint: .isDirectory)
         try fm.moveItem(at: root, to: offline)
 
-        let next = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults)
+        let next = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
         await next.bootstrap()
         await next.refreshCatalog()
         XCTAssertEqual(next.pages[0].id, arranged.id)
@@ -605,7 +649,7 @@ final class launchpadTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: try XCTUnwrap(moving.app).bundleURL.path))
         XCTAssertEqual(next.pages[0].items.map(\.id), arranged.items.dropFirst().map(\.id) + ["app:test.new"])
         repository.flush()
-        let last = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults)
+        let last = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
         await last.bootstrap()
         XCTAssertEqual(last.pages[0].items.map(\.id), arranged.items.dropFirst().map(\.id) + ["app:test.new"])
         XCTAssertEqual(last.pages[0].items[0].app?.id, missing.id)
@@ -614,6 +658,40 @@ final class launchpadTests: XCTestCase {
         XCTAssertEqual(last.pages[0].items.map(\.id), [arranged.items[2].id, "app:test.new"])
         XCTAssertFalse(last.pages[0].items.contains(where: \.isVacant))
         repository.flush()
+    }
+
+    func testFinderMustConfirmTheRequestedApplicationBeforeRemovingItsSlot() {
+        let app = URL(filePath: "/Applications/Example.app", directoryHint: .isDirectory)
+        let other = URL(filePath: "/Applications/Other.app", directoryHint: .isDirectory)
+        let destination = URL(filePath: "/Users/test/.Trash/Example.app", directoryHint: .isDirectory)
+        XCTAssertEqual(TrashResult.recycleResult(for: app, destinations: [app: destination], error: nil), .moved)
+        XCTAssertEqual(TrashResult.recycleResult(for: app, destinations: [:], error: nil), .failed)
+        XCTAssertEqual(TrashResult.recycleResult(for: app, destinations: [other: destination], error: nil), .failed)
+        XCTAssertEqual(TrashResult.recycleResult(for: app, destinations: [:], error: CocoaError(.userCancelled)), .cancelled)
+    }
+
+    func testOnlyFailedWorkspaceMovesMayRequestFinder() {
+        XCTAssertTrue(TrashResult.denied.canRequestFinder)
+        XCTAssertTrue(TrashResult.failed.canRequestFinder)
+        for result in [TrashResult.cancelled, .rejected, .moved, .inUse, .readOnly, .unavailable, .automationDenied] {
+            XCTAssertFalse(result.canRequestFinder)
+        }
+        let cancellation = NSError(domain: NSOSStatusErrorDomain, code: -128)
+        XCTAssertFalse(TrashResult.failure(cancellation).canRequestFinder)
+    }
+
+    func testTrashErrorsPreserveCancellationPermissionAndVolumeState() {
+        let cancelled = NSError(domain: NSOSStatusErrorDomain, code: -128)
+        let wrapper = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError,
+                              userInfo: [NSUnderlyingErrorKey: cancelled])
+        XCTAssertEqual(TrashResult.failure(wrapper), .cancelled)
+        XCTAssertFalse(TrashTarget.needsAccess(wrapper))
+        XCTAssertEqual(TrashResult.failure(POSIXError(.EACCES)), .denied)
+        XCTAssertEqual(TrashResult.failure(NSError(domain: NSOSStatusErrorDomain, code: -54)), .denied)
+        XCTAssertEqual(TrashResult.failure(POSIXError(.EBUSY)), .inUse)
+        XCTAssertEqual(TrashResult.failure(POSIXError(.EROFS)), .readOnly)
+        XCTAssertEqual(TrashResult.failure(CocoaError(.fileWriteVolumeReadOnly)), .readOnly)
+        XCTAssertEqual(TrashResult.failure(CocoaError(.fileNoSuchFile)), .failed)
     }
 
     @MainActor
@@ -676,7 +754,7 @@ final class launchpadTests: XCTestCase {
         }
         try makeTestApplication(at: root.appending(path: "NoteBook.app"), bundleIdentifier: "test.Book")
         let model = OrbitPadViewModel(catalog: AppCatalogService(searchRoots: [root]),
-                                      repository: repository, defaults: defaults)
+                                      repository: repository, defaults: defaults, icons: fixtureIcons)
         await model.bootstrap()
         let app = try XCTUnwrap(model.pages.first?.items.first?.app)
         let folder = FolderItem(name: "Writing", children: [app])
@@ -700,6 +778,161 @@ final class launchpadTests: XCTestCase {
         XCTAssertEqual(model.searchResults.compactMap { $0.app?.id }, ["test.Pad"])
         model.hideFromGrid(itemId: try XCTUnwrap(model.searchResults.first?.id))
         XCTAssertTrue(model.searchResults.isEmpty)
+        model.searchQuery = "Book"
+        model.updateSearch()
+        XCTAssertTrue(model.searchResults.isEmpty)
+        await model.launch(app, source: .search) { _ in XCTFail("A removed result must not launch") }
+        while model.isPreparingSearch && .now < timeout { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(model.isPreparingSearch)
+        XCTAssertTrue(model.searchResults.isEmpty)
+    }
+
+    @MainActor
+    func testActivationClearsOnlyTheOpenedAppAcrossRescanAndRestart() async throws {
+        let id = UUID().uuidString
+        let base = URL.temporaryDirectory.appending(path: id)
+        let root = base.appending(path: "Applications")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let repository = LayoutRepository(directory: base.appending(path: "Saved"))
+        defer {
+            repository.flush()
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: base)
+        }
+        let catalog = AppCatalogService(searchRoots: [root])
+        try makeTestApplication(at: root.appending(path: "Existing.app"), bundleIdentifier: "test.existing")
+        let model = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
+        await model.bootstrap()
+        XCTAssertTrue(model.highlights.newIDs.isEmpty)
+        for name in ["Opened", "Unopened", "QuickExit", "EarlyActivation"] {
+            try makeTestApplication(at: root.appending(path: name + ".app"), bundleIdentifier: "test." + name)
+        }
+        model.recordLaunch(id: "test.QuickExit", source: .workspace)
+        model.recordActivation(id: "test.EarlyActivation")
+        await model.refreshCatalog()
+        XCTAssertEqual(model.highlights.newIDs, ["test.Opened", "test.Unopened"])
+        XCTAssertEqual(model.pages.flatMap(\.items).count, 5)
+        let pages = model.pages
+        model.recordActivation(id: "test.Opened")
+        model.recordActivation(id: "test.Opened")
+        XCTAssertEqual(model.highlights.recent.map(\.id), ["test.Unopened"])
+        XCTAssertEqual(model.highlights.newIDs, ["test.Unopened"])
+        let opened = try XCTUnwrap(pages.flatMap(\.items).compactMap(\.app).first { $0.id == "test.Opened" })
+        var usage = AppDiscovery.load(from: defaults)
+        let later = Date.now.addingTimeInterval(10)
+        usage.launched(opened.id, now: later)
+        XCTAssertTrue(usage.highlights(in: [opened.id: opened], now: later).frequent.isEmpty)
+        await model.refreshCatalog()
+        repository.flush()
+        let restored = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
+        restored.updateHighlights() // Opening the panel before bootstrap finishes.
+        await restored.bootstrap()
+        XCTAssertEqual(restored.pages, pages)
+        XCTAssertEqual(restored.highlights.newIDs, ["test.Unopened"])
+        restored.recordLaunch(id: "test.Unopened", source: .workspace)
+        XCTAssertTrue(restored.highlights.recent.isEmpty)
+        XCTAssertTrue(restored.highlights.newIDs.isEmpty)
+    }
+
+    @MainActor
+    func testLauncherNeverReopensItselfAndFrequentExclusionsSurviveRestart() async throws {
+        let id = UUID().uuidString
+        let base = URL.temporaryDirectory.appending(path: id)
+        let root = base.appending(path: "Applications")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let repository = LayoutRepository(directory: base.appending(path: "Saved"))
+        defer {
+            repository.flush()
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: base)
+        }
+        try makeTestApplication(at: root.appending(path: "Launcher.app"), bundleIdentifier: AppItem.launcherID)
+        try makeTestApplication(at: root.appending(path: "Other.app"), bundleIdentifier: "test.other")
+        let catalog = AppCatalogService(searchRoots: [root])
+        let model = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
+        await model.bootstrap()
+        let apps = model.pages.flatMap(\.items).compactMap(\.app)
+        let launcher = try XCTUnwrap(apps.first(where: \.isLauncher))
+        let other = try XCTUnwrap(apps.first { !$0.isLauncher })
+        XCTAssertFalse(launcher.canMoveToTrash)
+        XCTAssertNil(TrashRequest(launcher))
+        XCTAssertTrue(other.canMoveToTrash)
+        model.togglePin(launcher)
+        let dismissal = expectation(forNotification: .orbitPadDismissPanel, object: nil)
+        let rootView = OrbitPadRootView(viewModel: model, onOpenSettings: {})
+        rootView.launchAndDismiss(launcher, source: .launcher)
+        await fulfillment(of: [dismissal], timeout: 1)
+        await model.launch(launcher, source: .launcher) { _ in XCTFail("Must not reopen the launcher") }
+        await model.launch(launcher, source: .search) { _ in XCTFail("Must not reopen a search result for self") }
+        model.setFrequentExclusion(true, for: launcher, showFrequentApps: true)
+        XCTAssertTrue(model.excludedFromFrequent.isEmpty)
+        await model.launch(other, source: .search) { url in
+            XCTAssertEqual(url, other.bundleURL)
+            model.recordLaunch(id: other.id, source: .workspace)
+        }
+        let movedURL = root.appending(path: "Renamed.app")
+        try FileManager.default.moveItem(at: other.bundleURL, to: movedURL)
+        await model.refreshCatalog()
+        var openedURL: URL?
+        await model.launch(other, source: .launcher) { openedURL = $0 }
+        XCTAssertEqual(openedURL?.path, movedURL.path)
+        model.setFrequentExclusion(true, for: other, showFrequentApps: true)
+        repository.flush()
+        let restored = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
+        await restored.bootstrap()
+        XCTAssertEqual(restored.excludedFromFrequent, [other.id])
+        XCTAssertEqual(restored.highlights.pinned.map(\.id), [launcher.id])
+        XCTAssertEqual(restored.pages, model.pages)
+        restored.setFrequentExclusion(false, for: other, showFrequentApps: true)
+        XCTAssertTrue(restored.excludedFromFrequent.isEmpty)
+    }
+
+    @MainActor
+    func testFrequentMasterSwitchPreservesExclusionsAndRejectsStaleMenuActions() async throws {
+        let id = UUID().uuidString
+        let base = URL.temporaryDirectory.appending(path: id)
+        let root = base.appending(path: "Applications")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let repository = LayoutRepository(directory: base.appending(path: "Saved"))
+        defer {
+            repository.flush()
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: base)
+        }
+        let catalog = AppCatalogService(searchRoots: [root])
+        let settings = AppSettings(defaults: defaults)
+        var usage = AppDiscovery()
+        let now = Date()
+        for name in ["Alpha", "Beta"] {
+            let identifier = "test." + name
+            try makeTestApplication(at: root.appending(path: name + ".app"), bundleIdentifier: identifier)
+            for seconds in [-20, -10, 0] {
+                usage.launched(identifier, now: now.addingTimeInterval(Double(seconds)))
+            }
+        }
+        let initial = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
+        await initial.bootstrap()
+        repository.flush()
+        usage.save(to: defaults)
+        let model = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
+        await model.bootstrap()
+        func visible() -> Set<String> {
+            Set(model.highlights.forHeader(showFrequentApps: settings.showFrequentApps).frequent.map(\.id))
+        }
+        let alpha = try XCTUnwrap(model.highlights.frequent.first { $0.id == "test.Alpha" })
+        let beta = try XCTUnwrap(model.highlights.frequent.first { $0.id == "test.Beta" })
+        model.setFrequentExclusion(true, for: alpha, showFrequentApps: settings.showFrequentApps)
+        XCTAssertTrue(settings.showFrequentApps)
+        XCTAssertEqual(visible(), [beta.id])
+        settings.showFrequentApps = false
+        model.setFrequentExclusion(false, for: alpha, showFrequentApps: settings.showFrequentApps)
+        model.setFrequentExclusion(true, for: beta, showFrequentApps: settings.showFrequentApps)
+        XCTAssertTrue(visible().isEmpty)
+        XCTAssertEqual(model.excludedFromFrequent, [alpha.id])
+        settings.showFrequentApps = true
+        XCTAssertEqual(visible(), [beta.id])
+        model.setFrequentExclusion(false, for: alpha, showFrequentApps: settings.showFrequentApps)
+        XCTAssertEqual(visible(), [alpha.id, beta.id])
     }
 
     @MainActor
@@ -718,7 +951,7 @@ final class launchpadTests: XCTestCase {
         }
         try makeTestApplication(at: root.appending(path: "Notes.app"), bundleIdentifier: "test.Notes")
         let model = OrbitPadViewModel(catalog: AppCatalogService(searchRoots: [root]),
-                                      repository: repository, defaults: defaults)
+                                      repository: repository, defaults: defaults, icons: fixtureIcons)
         await model.bootstrap()
         let app = try XCTUnwrap(model.pages.first?.items.first?.app)
         model.togglePin(app)
@@ -761,7 +994,7 @@ final class launchpadTests: XCTestCase {
             try makeTestApplication(at: root.appending(path: name + ".app"), bundleIdentifier: "test." + name)
         }
         let catalog = AppCatalogService(searchRoots: [root])
-        let initial = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults)
+        let initial = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
         await initial.bootstrap()
         let apps = initial.pages.flatMap(\.items).compactMap(\.app)
         guard apps.count == 3 else { return XCTFail("Expected three sample apps") }
@@ -774,7 +1007,7 @@ final class launchpadTests: XCTestCase {
         initial.togglePin(c)
         initial.togglePin(a)
         XCTAssertEqual(original, initial.pages)
-        let next = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults)
+        let next = OrbitPadViewModel(catalog: catalog, repository: repository, defaults: defaults, icons: fixtureIcons)
         await next.bootstrap()
         XCTAssertEqual(next.highlights.pinned.map(\.id), [c.id, a.id])
         let before = next.pages

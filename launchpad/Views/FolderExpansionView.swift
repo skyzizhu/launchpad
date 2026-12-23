@@ -445,16 +445,16 @@ private struct FolderAppIcon: View, Equatable {
         .opacity(lifted ? 0 : 1)
         .transaction { if lifted { $0.animation = nil } }
         .contextMenu {
-            Button(settings.text(.open)) { launch(app) }
-            AppPinButton(app: app)
+            Button(settings.text(app.isLauncher ? .dismissLauncher : .open)) { launch(app) }
+            AppShortcutActions(app: app)
             Button(settings.text(.showInFinder)) { LauncherService.showInFinder(app.bundleURL) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(newAppIDs.contains(app.id) ? settings.text(.newlyInstalled) + ", " + app.displayName : app.displayName)
-        .accessibilityHint(settings.format(.appHint, app.displayName))
+        .accessibilityHint(app.isLauncher ? settings.text(.dismissLauncher) : settings.format(.appHint, app.displayName))
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction { launch(app) }
-        .accessibilityActions { AppPinButton(app: app) }
+        .accessibilityActions { AppShortcutActions(app: app) }
         .help(app.displayName)
     }
 

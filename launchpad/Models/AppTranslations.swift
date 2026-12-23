@@ -744,6 +744,11 @@ extension AppSettings {
             .simplifiedChinese: "打开 LaunchSpace", .traditionalChinese: "打開 LaunchSpace", .japanese: "LaunchSpace を開く", .korean: "LaunchSpace 열기",
             .english: "Open LaunchSpace", .french: "Ouvrir LaunchSpace", .german: "LaunchSpace öffnen", .spanish: "Abrir LaunchSpace", .arabic: "فتح LaunchSpace"
         ],
+        .dismissLauncher: [
+            .simplifiedChinese: "收起启动台", .traditionalChinese: "收起啟動台", .japanese: "ランチャーを隠す", .korean: "런처 가리기",
+            .english: "Hide Launcher", .french: "Masquer le lanceur", .german: "Starter ausblenden",
+            .spanish: "Ocultar el lanzador", .arabic: "إخفاء المشغّل"
+        ],
         .quit: [
             .simplifiedChinese: "退出", .traditionalChinese: "結束", .japanese: "終了", .korean: "종료",
             .english: "Quit", .french: "Quitter", .german: "Beenden", .spanish: "Salir", .arabic: "إنهاء"
@@ -779,6 +784,18 @@ extension AppSettings {
         .unpinApp: [
             .simplifiedChinese: "取消置顶", .traditionalChinese: "取消置頂", .japanese: "ピン留めを解除", .korean: "고정 해제",
             .english: "Unpin", .french: "Désépingler", .german: "Lösen", .spanish: "Desfijar", .arabic: "إلغاء التثبيت من الأعلى"
+        ],
+        .excludeFrequent: [
+            .simplifiedChinese: "不在常用中显示", .traditionalChinese: "不在常用中顯示",
+            .japanese: "「よく使う」に表示しない", .korean: "자주 사용에서 숨기기",
+            .english: "Hide from Frequent", .french: "Masquer dans les apps fréquentes",
+            .german: "Unter „Häufig“ ausblenden", .spanish: "Ocultar de Frecuentes", .arabic: "إخفاء من الأكثر استخدامًا"
+        ],
+        .allowFrequent: [
+            .simplifiedChinese: "允许在常用中显示", .traditionalChinese: "允許在常用中顯示",
+            .japanese: "「よく使う」への表示を許可", .korean: "자주 사용에 표시 허용",
+            .english: "Allow in Frequent", .french: "Autoriser dans les apps fréquentes",
+            .german: "Unter „Häufig“ zulassen", .spanish: "Permitir en Frecuentes", .arabic: "السماح بالظهور في الأكثر استخدامًا"
         ],
         .pinnedApps: [
             .simplifiedChinese: "置顶", .traditionalChinese: "置頂", .japanese: "ピン留め済み", .korean: "고정된 앱",
@@ -868,16 +885,58 @@ extension AppSettings {
             .simplifiedChinese: "应用“%@”将移到废纸篓，并从 LaunchSpace 中移除。", .traditionalChinese: "App「%@」將移到垃圾桶，並從 LaunchSpace 中移除。", .japanese: "アプリ「%@」はゴミ箱に移動し、LaunchSpace から削除されます。", .korean: "‘%@’ 앱이 휴지통으로 이동하고 LaunchSpace에서 제거됩니다.",
             .english: "The app “%@” will be moved to the Trash and removed from LaunchSpace.", .french: "L’app « %@ » sera placée dans la corbeille et retirée de LaunchSpace.", .german: "Die App „%@“ wird in den Papierkorb verschoben und aus LaunchSpace entfernt.", .spanish: "La app «%@» se moverá a la papelera y se quitará de LaunchSpace.", .arabic: "سيُنقل تطبيق «%@» إلى سلة المهملات ويُزال من LaunchSpace."
         ],
+        .trashInUse: [
+            .simplifiedChinese: "“%@”正在使用中。请先退出应用，再试一次。", .traditionalChinese: "「%@」正在使用中。請先結束 App，再試一次。",
+            .english: "“%@” is in use. Quit the app and try again.",
+            .japanese: "「%@」は使用中です。アプリを終了してからやり直してください。", .korean: "‘%@’을(를) 사용 중입니다. 앱을 종료한 후 다시 시도하세요.",
+            .french: "« %@ » est en cours d’utilisation. Quittez l’app et réessayez.", .german: "„%@“ wird verwendet. Beende die App und versuche es erneut.",
+            .spanish: "«%@» está en uso. Cierra la app e inténtalo de nuevo.", .arabic: "«%@» قيد الاستخدام. أغلق التطبيق وحاول مجددًا."
+        ],
+        .trashReadOnly: [
+            .simplifiedChinese: "“%@”位于只读磁盘上，无法移到废纸篓。", .traditionalChinese: "「%@」位於唯讀磁碟上，無法移到垃圾桶。",
+            .english: "“%@” is on a read-only volume and can’t be moved to the Trash.",
+            .japanese: "「%@」は読み出し専用のボリュームにあるため、ゴミ箱に移動できません。", .korean: "‘%@’은(는) 읽기 전용 볼륨에 있어 휴지통으로 옮길 수 없습니다.",
+            .french: "« %@ » se trouve sur un volume en lecture seule et ne peut pas être placé dans la corbeille.", .german: "„%@“ liegt auf einem schreibgeschützten Volume und kann nicht in den Papierkorb bewegt werden.",
+            .spanish: "«%@» está en un volumen de solo lectura y no se puede mover a la papelera.", .arabic: "«%@» موجود على قرص للقراءة فقط ولا يمكن نقله إلى سلة المهملات."
+        ],
+        .trashServiceUnavailable: [
+            .simplifiedChinese: "无法连接到移除服务。请重新打开 LaunchSpace 后再试。", .traditionalChinese: "無法連接移除服務。請重新開啟 LaunchSpace 後再試。",
+            .english: "Couldn’t reach the removal service. Reopen LaunchSpace and try again.",
+            .japanese: "削除サービスに接続できません。LaunchSpace を開き直してやり直してください。", .korean: "제거 서비스에 연결할 수 없습니다. LaunchSpace를 다시 열고 시도하세요.",
+            .french: "Service de suppression indisponible. Rouvrez LaunchSpace et réessayez.", .german: "Der Dienst zum Entfernen ist nicht erreichbar. Starte LaunchSpace erneut.",
+            .spanish: "No se pudo conectar con el servicio de eliminación. Vuelve a abrir LaunchSpace e inténtalo de nuevo.", .arabic: "تعذر الاتصال بخدمة الإزالة. أعد فتح LaunchSpace وحاول مجددًا."
+        ],
+        .openAutomation: [
+            .simplifiedChinese: "打开自动化设置", .traditionalChinese: "打開自動化設定", .english: "Open Automation Settings",
+            .japanese: "オートメーション設定を開く", .korean: "자동화 설정 열기", .french: "Ouvrir Automatisation",
+            .german: "Automation öffnen", .spanish: "Abrir Automatización", .arabic: "فتح إعدادات الأتمتة"
+        ],
+        .trashAutomationDenied: [
+            .simplifiedChinese: "在“自动化”中展开 LaunchSpace，打开“访达”，再重试。若列表中没有 LaunchSpace，点击“在 Finder 中显示”，选中应用后按 ⌘⌫。",
+            .traditionalChinese: "在「自動化」中展開 LaunchSpace，開啟 Finder 後再試。若沒有列出 LaunchSpace，請在 Finder 中顯示該 App，選取後按 ⌘⌫。",
+            .english: "In Automation, expand LaunchSpace, turn on Finder and try again. If LaunchSpace isn’t listed, choose Show in Finder and press ⌘⌫ with the app selected.",
+            .japanese: "「オートメーション」で LaunchSpace を展開し、Finder をオンにしてやり直してください。LaunchSpace がない場合は、Finder でアプリを選択して ⌘⌫ を押してください。",
+            .korean: "자동화에서 LaunchSpace를 펼쳐 Finder를 켠 후 다시 시도하세요. LaunchSpace가 없으면 Finder에서 앱을 선택하고 ⌘⌫ 키를 누르세요.",
+            .french: "Dans Automatisation, développez LaunchSpace, activez le Finder et réessayez. Si LaunchSpace est absent, sélectionnez l’app dans le Finder et appuyez sur ⌘⌫.",
+            .german: "Klappe LaunchSpace unter Automation auf, aktiviere den Finder und versuche es erneut. Fehlt LaunchSpace, wähle die App im Finder aus und drücke ⌘⌫.",
+            .spanish: "En Automatización, despliega LaunchSpace, activa Finder y vuelve a intentarlo. Si LaunchSpace no aparece, selecciona la app en Finder y pulsa ⌘⌫.",
+            .arabic: "في الأتمتة، وسّع LaunchSpace وفعّل Finder ثم حاول مجددًا. إذا لم يظهر LaunchSpace، فحدد التطبيق في Finder واضغط على ⌘⌫."
+        ],
+        .appManagement: [
+            .simplifiedChinese: "打开应用管理", .traditionalChinese: "打開 App 管理", .english: "Open App Management",
+            .japanese: "アプリ管理を開く", .korean: "앱 관리 열기", .french: "Ouvrir Gestion des apps", .german: "App-Verwaltung öffnen",
+            .spanish: "Abrir Gestión de apps", .arabic: "فتح إدارة التطبيقات"
+        ],
         .trashFinderFallback: [
-            .simplifiedChinese: "macOS 未允许移动“%@”。请在访达中显示它，按 ⌘⌫ 移到废纸篓。如需管理员确认，请按系统提示操作。",
-            .traditionalChinese: "macOS 未允許移動「%@」。請在 Finder 中顯示它，按 ⌘⌫ 移到垃圾桶。如需管理員確認，請依照系統提示操作。",
-            .english: "macOS didn’t allow moving “%@”. Show it in Finder and press ⌘⌫ to move it to the Trash. Authenticate if prompted.",
-            .japanese: "macOS が「%@」の移動を許可しませんでした。Finder に表示して ⌘⌫ でゴミ箱に移動し、必要に応じて認証してください。",
-            .korean: "macOS에서 ‘%@’ 이동을 허용하지 않았습니다. Finder에 표시하고 ⌘⌫ 키를 눌러 휴지통으로 옮기세요. 요청 시 인증하세요.",
-            .french: "macOS a refusé le déplacement de « %@ ». Affichez cette app dans le Finder et appuyez sur ⌘⌫ pour la placer dans la corbeille. Authentifiez-vous si nécessaire.",
-            .german: "macOS hat das Verschieben von „%@“ abgelehnt. Zeige die App im Finder an und drücke ⌘⌫, um sie in den Papierkorb zu bewegen. Bestätige bei Bedarf deine Identität.",
-            .spanish: "macOS no permitió mover «%@». Muéstrala en Finder y pulsa ⌘⌫ para moverla a la papelera. Autentícate si se solicita.",
-            .arabic: "لم يسمح macOS بنقل «%@». اعرضه في Finder واضغط على ⌘⌫ لنقله إلى سلة المهملات. أكّد هويتك إذا طُلب منك ذلك."
+            .simplifiedChinese: "macOS 未允许移动“%@”。请检查“隐私与安全性”中的“应用管理”权限，或在访达中按 ⌘⌫ 移到废纸篓。",
+            .traditionalChinese: "macOS 未允許移動「%@」。請檢查「隱私權與安全性」的「App 管理」權限，或在 Finder 中按 ⌘⌫ 移到垃圾桶。",
+            .english: "macOS didn’t allow moving “%@”. Check App Management in Privacy & Security, or press ⌘⌫ in Finder.",
+            .japanese: "「%@」の移動が許可されませんでした。「プライバシーとセキュリティ」の「アプリ管理」を確認するか、Finder で ⌘⌫ を押してください。",
+            .korean: "‘%@’ 이동이 허용되지 않았습니다. 개인정보 보호 및 보안에서 앱 관리를 확인하거나 Finder에서 ⌘⌫ 키를 누르세요.",
+            .french: "macOS a refusé le déplacement de « %@ ». Vérifiez Gestion des apps dans Confidentialité et sécurité ou appuyez sur ⌘⌫ dans le Finder.",
+            .german: "macOS hat das Verschieben von „%@“ abgelehnt. Prüfe die App-Verwaltung unter Datenschutz & Sicherheit oder drücke ⌘⌫ im Finder.",
+            .spanish: "macOS no ha permitido mover «%@». Comprueba Gestión de apps en Privacidad y seguridad o pulsa ⌘⌫ en Finder.",
+            .arabic: "لم يسمح macOS بنقل «%@». تحقق من إدارة التطبيقات في الخصوصية والأمن أو اضغط على ⌘⌫ في Finder."
         ],
         .unableToMoveToTrash: [
             .simplifiedChinese: "无法移到废纸篓", .traditionalChinese: "無法移到垃圾桶", .japanese: "ゴミ箱に入れられません", .korean: "휴지통으로 이동할 수 없음",

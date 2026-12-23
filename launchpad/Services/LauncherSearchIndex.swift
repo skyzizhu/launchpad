@@ -45,6 +45,7 @@ struct LauncherSearchIndex: Sendable {
         let item: GridItem
         let names: [Name]
         let identifier: String
+        let identifierSuffix: Substring
 
         init(_ item: GridItem) {
             self.item = item
@@ -55,12 +56,13 @@ struct LauncherSearchIndex: Sendable {
                 return Name(value, key: key)
             }
             identifier = item.app?.bundleIdentifier.lowercased() ?? ""
+            identifierSuffix = identifier.split(separator: ".").last ?? ""
         }
 
         func rank(for query: Query) -> Int? {
             var best: Int?
             for (index, name) in names.enumerated() {
-                if let rank = name.rank(for: query.key) {
+                if let rank = name.rank(for: query.key, length: query.length) {
                     let score = rank * 2 + (index == 0 ? 0 : 1)
                     if score == 0 { return 0 }
                     best = min(best ?? score, score)
@@ -71,8 +73,8 @@ struct LauncherSearchIndex: Sendable {
                 names.contains { $0.key.contains(term) || $0.latin.contains(term) || $0.initials.contains(term) }
             }) { return 16 }
             // Avoid matching nearly every app through "com" or "com.apple".
-            if query.raw.contains("."), identifier.contains(query.raw) { return 18 }
-            if query.key.count >= 3, identifier.split(separator: ".").last?.contains(query.key) == true {
+            if query.hasDot, identifier.contains(query.raw) { return 18 }
+            if query.length >= 3, identifierSuffix.contains(query.key) {
                 return 19
             }
             return nil
@@ -83,12 +85,16 @@ struct LauncherSearchIndex: Sendable {
         let raw: String
         let key: String
         let terms: [String]
+        let length: Int
+        let hasDot: Bool
 
         init(_ text: String) {
             raw = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let simplified = SearchText.simplified(text)
             key = SearchText.compact(simplified)
             terms = SearchText.words(simplified)
+            length = key.count
+            hasDot = raw.contains(".")
         }
     }
 
@@ -113,7 +119,7 @@ struct LauncherSearchIndex: Sendable {
             initials = words.count > 1 ? String(words.compactMap(\.first)) : ""
         }
 
-        func rank(for query: String) -> Int? {
+        func rank(for query: String, length: Int) -> Int? {
             if key == query { return 0 }
             if latin == query { return 1 }
             if initials == query { return 2 }
@@ -121,7 +127,7 @@ struct LauncherSearchIndex: Sendable {
             if latin.hasPrefix(query) { return 4 }
             if key.contains(query) { return 5 }
             if latin.contains(query) { return 6 }
-            if query.count >= 2, initials.contains(query) || matchesAbbreviation(query) { return 7 }
+            if length >= 2, initials.contains(query) || matchesAbbreviation(query) { return 7 }
             return nil
         }
 

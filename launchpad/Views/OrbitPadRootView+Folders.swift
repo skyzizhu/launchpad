@@ -120,7 +120,6 @@ extension OrbitPadRootView {
         guard isPresented, let folder = viewModel.openFolder, folders.mode == .folder(folder.id),
               folder.children.contains(where: { $0.id == app.id && !$0.isHidden }) else { return }
         folders.beginClosing(folder.id)
-        viewModel.launch(app)
-        dismissPanel()
+        launchAndDismiss(app, source: .launcher)
     }
 }

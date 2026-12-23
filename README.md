@@ -118,7 +118,7 @@ In **Settings → Shortcuts & Gestures**, click the shortcut field and press the
 - Reorder apps inside a folder or drag an app outside its bounds. Release there or pause and continue dragging on the home grid.
 - In horizontal mode, hold near either side to turn pages. The right edge of the last home page can create a new page. In vertical mode, hold near the top or bottom to scroll.
 - Drag an app out of LaunchSpace and drop it in the apps section of the Dock to pin it. The launcher layout stays unchanged. Press Escape to cancel. Empty temporary pages are discarded.
-- Press and hold a removable app, click the red button and confirm to move it to the Trash. If macOS denies the move, you can reveal the app in Finder.
+- Press and hold a removable app, click the red button and confirm to move it to the Trash. If the standard move fails, LaunchSpace may ask to control Finder to move the confirmed app to the Trash. If you previously denied access, go to System Settings → Privacy & Security → Automation, expand LaunchSpace and turn on Finder. If LaunchSpace is missing, choose Show in Finder, verify the selected app and press ⌘⌫.
 - Rename a folder by clicking the pencil beside its title.
 - Initial layouts group apps from the same directory and include CoreServices tools in Utilities.
 - Refreshes only group new apps. Existing loose apps keep their slots and folders keep their names and child order.

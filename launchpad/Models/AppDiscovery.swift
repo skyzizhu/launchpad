@@ -18,9 +18,31 @@ struct AppHighlights: Equatable {
 
 /// Local aggregates only. Never export usage with the user's page layout.
 struct AppDiscovery: Codable, Equatable {
+    enum LaunchSource {
+        case launcher, search, workspace
+
+        var points: Double {
+            switch self {
+            case .launcher: 1
+            case .search: 1.2
+            case .workspace: 0.5
+            }
+        }
+    }
+
+    // Opening a document can start these tools without a direct app choice.
+    private static let manualOnly: Set<String> = [
+        "com.apple.archiveutility", "com.apple.DiskImageMounter", "com.apple.ProblemReporter",
+        "com.apple.installer", "com.apple.Installer-Progress", "com.apple.IPAInstaller",
+        "com.apple.AutomatorInstaller"
+    ]
+    private static let frequentThreshold = 2.5
+
     private struct Usage: Codable, Equatable {
         var score: Double
         var lastLaunch: Date
+        // Absent on old records, whose launches were all equally weighted.
+        var lastLaunchPoints: Double?
 
         func weight(at now: Date) -> Double {
             score * exp2(-max(0, now.timeIntervalSince(lastLaunch)) / (14 * 86400))
@@ -31,9 +53,18 @@ struct AppDiscovery: Codable, Equatable {
     private var discoveries: [String: Date] = [:]
     private static let key = "LaunchSpace.discovery.v1"
 
+    var hasNewApps: Bool { !discoveries.isEmpty }
+
     static func load(from defaults: UserDefaults = .standard) -> Self {
         guard let data = defaults.data(forKey: key),
-              let saved = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+              var saved = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        // Older builds could flag the installed launcher after running from Xcode.
+        saved.clearNewMarker(for: AppItem.launcherID)
+        saved.usage.removeValue(forKey: AppItem.launcherID)
+        // Old helper scores cannot distinguish a direct launch from file handling.
+        for id in manualOnly where saved.usage[id]?.lastLaunchPoints == nil {
+            saved.usage.removeValue(forKey: id)
+        }
         return saved
     }
 
@@ -42,16 +73,47 @@ struct AppDiscovery: Codable, Equatable {
     }
 
     mutating func discover(_ additions: [AppItem], now: Date = .now) {
-        for app in additions where !app.isSystemApp && !app.isHidden && usage[app.id] == nil {
+        for app in additions where !app.isSystemApp && !app.isHidden
+            && !app.isLauncher && usage[app.id] == nil {
             if discoveries[app.id] == nil { discoveries[app.id] = now }
         }
     }
 
-    mutating func launched(_ id: String, now: Date = .now) {
-        discoveries.removeValue(forKey: id)
-        // Workspace and openApplication can report the same successful launch.
-        if let prior = usage[id], (0..<3).contains(now.timeIntervalSince(prior.lastLaunch)) { return }
-        usage[id] = Usage(score: (usage[id]?.weight(at: now) ?? 0) + 1, lastLaunch: now)
+    /// Returning to a running app clears the badge without counting a new launch.
+    @discardableResult
+    mutating func clearNewMarker(for id: String) -> Bool {
+        discoveries.removeValue(forKey: id) != nil
+    }
+
+    @discardableResult
+    mutating func launched(_ id: String, source: LaunchSource = .launcher, now: Date = .now) -> Bool {
+        guard id != AppItem.launcherID else { return false }
+        let cleared = clearNewMarker(for: id)
+        if source == .workspace && Self.manualOnly.contains(id) { return cleared }
+        let points = source.points
+        var score = points
+        if var prior = usage[id] {
+            let elapsed = now.timeIntervalSince(prior.lastLaunch)
+            guard elapsed >= 0 else { return cleared }
+            if elapsed < 3 {
+                // Workspace may report the same open before the launcher succeeds.
+                // Keep the stronger credit once, regardless of callback order.
+                let previous = prior.lastLaunchPoints ?? 1
+                if points > previous {
+                    prior.score += points - previous
+                    prior.lastLaunchPoints = points
+                    usage[id] = prior
+                    return true
+                }
+                return cleared
+            }
+            score += prior.weight(at: now)
+            if elapsed < 14 * 86400 && !Calendar.current.isDate(prior.lastLaunch, inSameDayAs: now) {
+                score += 0.6
+            }
+        }
+        usage[id] = Usage(score: score, lastLaunch: now, lastLaunchPoints: points)
+        return true
     }
 
     mutating func retain(visibleIDs: Set<String>, now: Date = .now) {
@@ -59,7 +121,8 @@ struct AppDiscovery: Codable, Equatable {
         usage = usage.filter { visibleIDs.contains($0.key) && $0.value.weight(at: now) > 0.01 }
     }
 
-    func highlights(in apps: [String: AppItem], pinnedIDs: [String] = [], now: Date = .now) -> AppHighlights {
+    func highlights(in apps: [String: AppItem], pinnedIDs: [String] = [],
+                    excludedFromFrequent: Set<String> = [], now: Date = .now) -> AppHighlights {
         let pinned = pinnedIDs.compactMap { apps[$0] }.filter { !$0.isHidden }
         let excluded = Set(pinnedIDs)
         let recent = discoveries.compactMap { id, date -> (app: AppItem, date: Date)? in
@@ -71,10 +134,11 @@ struct AppDiscovery: Codable, Equatable {
         }.map(\.app)
         // Compute the decayed score only once per candidate, outside the sort.
         let frequent = usage.compactMap { id, record -> (app: AppItem, weight: Double, last: Date)? in
-            guard !excluded.contains(id), discoveries[id] == nil,
+            guard id != AppItem.launcherID, !excluded.contains(id), !excludedFromFrequent.contains(id),
+                  discoveries[id] == nil,
                   let app = apps[id], !app.isHidden else { return nil }
             let weight = record.weight(at: now)
-            guard weight >= 1.25 else { return nil }
+            guard weight >= Self.frequentThreshold else { return nil }
             return (app, weight, record.lastLaunch)
         }.sorted { a, b in
             if a.weight != b.weight { return a.weight > b.weight }

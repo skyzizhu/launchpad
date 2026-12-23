@@ -1,7 +1,10 @@
 import AppKit
 import ApplicationServices
+import Carbon
+import OSLog
 
 final class LauncherHelper: NSObject, NSXPCListenerDelegate, LauncherHelperProtocol {
+    private static let trashLog = Logger(subsystem: "com.iashes.launchpad", category: "Trash")
     private let shortcutQueue = DispatchQueue(label: "LaunchSpace.DockShortcut")
     private let trashQueue = DispatchQueue(label: "LaunchSpace.Trash")
 
@@ -12,16 +15,91 @@ final class LauncherHelper: NSObject, NSXPCListenerDelegate, LauncherHelperProto
                 reply(TrashResult.rejected.rawValue)
                 return
             }
-            do {
-                // Never fall back to permanent deletion on a volume without Trash.
-                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-                reply(TrashResult.moved.rawValue)
-            } catch CocoaError.userCancelled {
-                reply(TrashResult.cancelled.rawValue)
-            } catch {
-                reply((TrashTarget.needsAccess(error) ? TrashResult.denied : .failed).rawValue)
+            let volume = try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey, .volumeIsLocalKey])
+            if volume?.volumeIsReadOnly == true {
+                reply(TrashResult.readOnly.rawValue)
+                return
+            }
+            if Self.isRunning(target) {
+                reply(TrashResult.inUse.rawValue)
+                return
+            }
+            guard target.matches(url) else {
+                reply(TrashResult.rejected.rawValue)
+                return
+            }
+            // Workspace can perform the actual move in this process, where
+            // access to Trash or an administrator-owned bundle may be denied.
+            if volume?.volumeIsLocal == true && !target.path.hasPrefix("/Volumes/") {
+                NSWorkspace.shared.recycle([url]) { destinations, error in
+                    let result = TrashResult.recycleResult(for: url, destinations: destinations, error: error)
+                    guard result.canRequestFinder else {
+                        reply(result.rawValue)
+                        return
+                    }
+                    let code = (error as NSError?)?.code ?? 0
+                    Self.trashLog.notice("Workspace recycle failed (code \(code)). Requesting Finder.")
+                    self.trashQueue.async {
+                        reply(Self.recycleWithFinder(target).rawValue)
+                    }
+                }
+            } else {
+                // External and network volumes may have no Trash at all.
+                do {
+                    try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                    reply(TrashResult.moved.rawValue)
+                } catch {
+                    reply(TrashResult.failure(error).rawValue)
+                }
             }
         }
+    }
+
+    private static func isRunning(_ target: TrashTarget) -> Bool {
+        !target.identifier.isEmpty && NSRunningApplication.runningApplications(withBundleIdentifier: target.identifier)
+            .contains { !$0.isTerminated && $0.bundleURL?.standardizedFileURL.path == target.path }
+    }
+
+    // Finder's 'core/delo' command moves a single item to Trash. Use a typed
+    // alias, never a script, a simulated keypress or the current Finder selection.
+    private static func recycleWithFinder(_ target: TrashTarget) -> TrashResult {
+        guard target.matches(target.url) else { return .rejected }
+        let finder = NSAppleEventDescriptor(bundleIdentifier: "com.apple.finder")
+        let suite = AEEventClass(kAECoreSuite)
+        let command = AEEventID(kAEDelete)
+        let status = AEDeterminePermissionToAutomateTarget(finder.aeDesc, suite, command, true)
+        guard status == noErr else { return finderFailure(status) }
+
+        // The permission prompt may have stayed open through an app update.
+        guard let url = target.validatedURL(in: applicationRoots()),
+              !url.path.hasPrefix("/Volumes/"),
+              (try? url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == true,
+              let alias = NSAppleEventDescriptor(fileURL: url).coerce(toDescriptorType: typeAlias),
+              target.matches(url) else { return .rejected }
+        guard !isRunning(target) else { return .inUse }
+        let event = NSAppleEventDescriptor(eventClass: suite, eventID: command, targetDescriptor: finder,
+                                           returnID: AEReturnID(kAutoGenerateReturnID),
+                                           transactionID: AETransactionID(kAnyTransactionID))
+        event.setParam(alias, forKeyword: AEKeyword(keyDirectObject))
+        do {
+            let response = try event.sendEvent(options: [.waitForReply, .canInteract], timeout: 120)
+            if let code = response.paramDescriptor(forKeyword: AEKeyword(keyErrorNumber))?.int32Value, code != 0 {
+                return finderFailure(code)
+            }
+            return target.matches(url) ? .failed : .moved
+        } catch {
+            let ns = error as NSError
+            if ns.domain == NSOSStatusErrorDomain { return finderFailure(Int32(clamping: ns.code)) }
+            return TrashResult.failure(error)
+        }
+    }
+
+    private static func finderFailure(_ status: OSStatus) -> TrashResult {
+        trashLog.notice("Finder recycle returned \(status)")
+        if status == errAEEventNotPermitted || status == errAEEventWouldRequireUserConsent {
+            return .automationDenied
+        }
+        return TrashResult.failure(NSError(domain: NSOSStatusErrorDomain, code: Int(status)))
     }
 
     private static func applicationRoots() -> [URL] {

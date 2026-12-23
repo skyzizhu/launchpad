@@ -12,6 +12,10 @@ enum LauncherError: LocalizedError {
     case launchFailed(URL, underlying: String)
     case trashFailed(URL)
     case trashForbiddenSystem(URL)
+    case trashInUse(URL)
+    case trashReadOnly(URL)
+    case trashAutomationDenied
+    case trashServiceUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -19,6 +23,14 @@ enum LauncherError: LocalizedError {
             return AppSettings.currentFormat(.launchFailed, url.lastPathComponent, underlying)
         case .trashFailed(let url):
             return AppSettings.currentFormat(.trashFailed, url.lastPathComponent)
+        case .trashInUse(let url):
+            return AppSettings.currentFormat(.trashInUse, url.deletingPathExtension().lastPathComponent)
+        case .trashReadOnly(let url):
+            return AppSettings.currentFormat(.trashReadOnly, url.deletingPathExtension().lastPathComponent)
+        case .trashAutomationDenied:
+            return AppSettings.currentText(.trashAutomationDenied)
+        case .trashServiceUnavailable:
+            return AppSettings.currentText(.trashServiceUnavailable)
         case .trashForbiddenSystem(let url):
             return AppSettings.currentFormat(.trashForbiddenSystem, url.lastPathComponent)
         }
@@ -61,10 +73,10 @@ struct LauncherService {
         defer { connection.invalidate() }
         let result: TrashResult = await withCheckedContinuation { continuation in
             let proxy = connection.remoteObjectProxyWithErrorHandler { _ in
-                continuation.resume(returning: .failed)
+                continuation.resume(returning: .unavailable)
             } as? LauncherHelperProtocol
             guard let proxy else {
-                continuation.resume(returning: .failed)
+                continuation.resume(returning: .unavailable)
                 return
             }
             proxy.recycleApplication(data) { raw in
@@ -75,6 +87,10 @@ struct LauncherService {
         case .moved: return
         case .cancelled: throw CocoaError(.userCancelled)
         case .denied: throw CocoaError(.fileWriteNoPermission)
+        case .inUse: throw LauncherError.trashInUse(target.url)
+        case .readOnly: throw LauncherError.trashReadOnly(target.url)
+        case .automationDenied: throw LauncherError.trashAutomationDenied
+        case .unavailable: throw LauncherError.trashServiceUnavailable
         case .rejected, .failed: throw LauncherError.trashFailed(target.url)
         }
     }
@@ -85,7 +101,7 @@ struct TrashRequest {
     let target: TrashTarget
 
     init?(_ app: AppItem) {
-        guard !app.isSystemApp, !app.isHidden,
+        guard app.canMoveToTrash,
               let target = TrashTarget(url: app.bundleURL, identifier: app.bundleIdentifier) else { return nil }
         self.app = app
         self.target = target

@@ -1,9 +1,23 @@
 import AppKit
+import Security
 import XCTest
 @testable import OrbitPad
 
 @MainActor
 final class DMGIntegrationTests: XCTestCase {
+    func testHostCanRequestFinderAutomationForItsEmbeddedHelper() throws {
+        // TCC uses the responsible app's signature, even for events sent by XPC.
+        let task = try XCTUnwrap(SecTaskCreateFromSelf(nil))
+        let key = "com.apple.security.automation.apple-events" as CFString
+        XCTAssertEqual(SecTaskCopyValueForEntitlement(task, key, nil) as? Bool, true)
+        let helperURL = Bundle.main.bundleURL.appending(path: "Contents/XPCServices/DockBadgeReader.xpc")
+        let helper = try XCTUnwrap(Bundle(url: helperURL))
+        for bundle in [Bundle.main, helper] {
+            let reason = try XCTUnwrap(bundle.object(forInfoDictionaryKey: "NSAppleEventsUsageDescription") as? String)
+            XCTAssertFalse(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
     private func contacts(_ count: Int, radius: Float) -> [TrackpadTouchSample] {
         (0..<count).map { index in
             let angle = Float(index) * 2 * .pi / Float(count)
@@ -101,6 +115,18 @@ final class DMGIntegrationTests: XCTestCase {
         XCTAssertEqual(DockBadgeValue.label("42"), "42")
         XCTAssertEqual(DockBadgeValue.label("1234"), "999+")
         XCTAssertEqual(DockBadgeValue.label("Some status message"), "•")
+    }
+
+    func testDockPollingRecoversFromTimeoutsAndStopsOnPermissionLoss() {
+        var polling = DockBadgePolling()
+        XCTAssertEqual(polling.nextDelay(after: .unavailable), .seconds(1))
+        XCTAssertEqual(polling.nextDelay(after: .ready), .seconds(3))
+        for delay in [1, 2, 4] {
+            XCTAssertEqual(polling.nextDelay(after: .unavailable), .seconds(delay))
+        }
+        XCTAssertNil(polling.nextDelay(after: .unavailable))
+        XCTAssertNil(polling.nextDelay(after: .permissionRequired))
+        XCTAssertEqual(polling.nextDelay(after: .ready), .seconds(3))
     }
 
     func testEmbeddedReaderAnswersWithoutPromptOrDockContent() async throws {

@@ -1,7 +1,45 @@
 import Foundation
 
 enum TrashResult: Int {
-    case moved, rejected, denied, failed, cancelled
+    case moved, rejected, denied, failed, cancelled, inUse, readOnly, unavailable, automationDenied
+
+    // Only a failed local recycle may be handed to Finder. Never retry
+    // cancellation, an unsafe target, or an already completed operation.
+    var canRequestFinder: Bool { self == .denied || self == .failed }
+
+    /// Finder can wrap a Cocoa, POSIX or Apple Event error in an operation error.
+    static func failure(_ error: Error) -> Self {
+        var current: NSError? = error as NSError
+        var result = Self.failed
+        for _ in 0..<8 {
+            guard let cause = current else { break }
+            switch (cause.domain, cause.code) {
+            case (NSCocoaErrorDomain, NSUserCancelledError), (NSOSStatusErrorDomain, -128),
+                 (NSPOSIXErrorDomain, Int(ECANCELED)):
+                return .cancelled
+            case (NSCocoaErrorDomain, NSFileWriteNoPermissionError),
+                 (NSCocoaErrorDomain, NSFileReadNoPermissionError),
+                 (NSPOSIXErrorDomain, Int(EPERM)), (NSPOSIXErrorDomain, Int(EACCES)),
+                 (NSOSStatusErrorDomain, -54):
+                if result == .failed { result = .denied }
+            case (NSCocoaErrorDomain, NSFileWriteVolumeReadOnlyError), (NSPOSIXErrorDomain, Int(EROFS)):
+                result = .readOnly
+            case (NSPOSIXErrorDomain, Int(EBUSY)), (NSOSStatusErrorDomain, -47):
+                result = .inUse
+            default: break
+            }
+            current = cause.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return result
+    }
+
+    static func recycleResult(for source: URL, destinations: [URL: URL], error: Error?) -> Self {
+        // A missing entry indicates failure even if Finder supplied no error.
+        if destinations.keys.contains(where: { $0.standardizedFileURL.path == source.standardizedFileURL.path }) {
+            return .moved
+        }
+        return error.map(failure) ?? .failed
+    }
 }
 
 /// Snapshot the bundle before presenting confirmation. Neither the path nor
@@ -52,13 +90,6 @@ struct TrashTarget: Codable, Equatable {
     }
 
     static func needsAccess(_ error: Error) -> Bool {
-        let ns = error as NSError
-        if ns.domain == NSCocoaErrorDomain {
-            if ns.code == NSUserCancelledError { return false }
-            if ns.code == NSFileWriteNoPermissionError || ns.code == NSFileReadNoPermissionError { return true }
-        }
-        if ns.domain == NSPOSIXErrorDomain, ns.code == Int(EPERM) || ns.code == Int(EACCES) { return true }
-        guard let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
-        return needsAccess(underlying)
+        TrashResult.failure(error) == .denied
     }
 }

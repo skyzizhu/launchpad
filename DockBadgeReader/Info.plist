@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>仅在你确认卸载后，LaunchSpace 才会请求访达将该应用移到废纸篓。LaunchSpace asks Finder to move only the app you confirm to the Trash.</string>
+    <key>NSAppBundlesUsageDescription</key>
+    <string>允许 LaunchSpace 将你确认卸载的应用移到废纸篓。Allow LaunchSpace to move the app you confirm to the Trash.</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>

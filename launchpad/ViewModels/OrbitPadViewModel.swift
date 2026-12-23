@@ -37,7 +37,7 @@ final class OrbitPadViewModel: ObservableObject {
     @Published var selection: IndexPath? = nil
     /// Grid geometry for the active screen.
     @Published var geometry: GridGeometry = .resolve(forPanel: .zero) {
-        didSet { IconCache.shared.prepare(for: geometry.iconSize) }
+        didSet { icons.prepare(for: geometry.iconSize) }
     }
     /// True during the initial background scan.
     @Published var isLoading: Bool = true
@@ -47,9 +47,17 @@ final class OrbitPadViewModel: ObservableObject {
     // MARK: - Services
 
     @Published private(set) var highlights = AppHighlights()
+    @Published private(set) var excludedFromFrequent: Set<String>
+    private static let frequentExclusionsKey = "LaunchSpace.frequent.excludedIDs"
+    private var pendingLaunches = Set<String>()
+    // Nil until a full layout exists. Presenting during boot must not prune
+    // the saved history against an empty grid.
+    private var layoutAppIDs: Set<String>?
+    private var earlyOpens = [String: ContinuousClock.Instant]()
     private let defaults: UserDefaults
     private var discovery: AppDiscovery
     private var savedDiscovery: AppDiscovery?
+    private let icons: IconCache
     private let catalog: AppCatalogService
     private let repository: LayoutRepository
     private let log = Logger(subsystem: "com.iashes.orbitpad", category: "ViewModel")
@@ -63,7 +71,7 @@ final class OrbitPadViewModel: ObservableObject {
     private var lastScan: ContinuousClock.Instant?
     private var latestSnapshot: AppCatalogSnapshot?
     private var searchIndex: LauncherSearchIndex?
-    var isPreparingSearch: Bool { searchIndex == nil }
+    var isPreparingSearch: Bool { searchIndex == nil || searchIndexTask != nil }
     private var searchIndexTask: Task<Void, Never>?
     private var refreshRequested = false
     private var removalRevision = 0
@@ -72,10 +80,12 @@ final class OrbitPadViewModel: ObservableObject {
     var hasActiveDrag: Bool { activeDrag != nil }
 
     init(catalog: AppCatalogService = AppCatalogService(), repository: LayoutRepository = .shared,
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard, icons: IconCache? = nil) {
+        self.icons = icons ?? .shared
         self.catalog = catalog
         self.repository = repository
         self.defaults = defaults
+        excludedFromFrequent = Set(defaults.stringArray(forKey: Self.frequentExclusionsKey) ?? [])
         discovery = AppDiscovery.load(from: defaults)
     }
 
@@ -100,7 +110,7 @@ final class OrbitPadViewModel: ObservableObject {
 
         // Overlap saved-layout artwork with the directory scan. A clean
         // install has no saved pages and starts as soon as the scan returns.
-        if !pages.isEmpty { IconCache.shared.preloadAsync(pages: pages, around: currentPage) }
+        if !pages.isEmpty { icons.preloadAsync(pages: pages, around: currentPage) }
         let snapshot = await catalog.scan(checking: pages)
         lastScan = .now
         latestSnapshot = snapshot
@@ -111,7 +121,7 @@ final class OrbitPadViewModel: ObservableObject {
         } else {
             merge(scan: snapshot)
         }
-        IconCache.shared.preloadAsync(pages: pages, around: currentPage)
+        icons.preloadAsync(pages: pages, around: currentPage)
         isLoading = false
         if refreshRequested { await refreshCatalog() }
     }
@@ -155,14 +165,53 @@ final class OrbitPadViewModel: ObservableObject {
 
     private func applyRefresh(_ snapshot: AppCatalogSnapshot) {
         if let latestSnapshot, snapshot.matches(latestSnapshot) { return }
+        // A path may be reused after an update, a reinstall or a volume
+        // reconnect. A previously warmed placeholder is stale in all three.
+        for (id, app) in snapshot.apps {
+            let old = catalogById[id]
+            if old?.bundleURL != app.bundleURL || old?.bundleModifiedAt != app.bundleModifiedAt
+                || old?.installedAt != app.installedAt {
+                icons.invalidate(app)
+            }
+        }
         latestSnapshot = snapshot
         catalogById = snapshot.apps
         merge(scan: snapshot)
     }
 
-    func recordLaunch(id: String) {
-        guard catalogById[id] != nil, id != Bundle.main.bundleIdentifier else { return }
-        discovery.launched(id)
+    func recordLaunch(id: String, source: AppDiscovery.LaunchSource) {
+        guard id != AppItem.launcherID else { return }
+        guard catalogById[id] != nil else {
+            recordActivation(id: id)
+            return
+        }
+        if source == .workspace && pendingLaunches.contains(id) { return }
+        guard discovery.launched(id, source: source) else { return }
+        updateHighlights()
+    }
+
+    func recordActivation(id: String) {
+        // A newly installed app can open and quit before the directory scan
+        // completes. Remember only unmatched notifications, briefly in memory.
+        if catalogById[id] == nil, id != AppItem.launcherID {
+            let now = ContinuousClock.now
+            earlyOpens = earlyOpens.filter { $0.value > now }
+            earlyOpens[id] = now + .seconds(60)
+        }
+        guard discovery.clearNewMarker(for: id) else { return }
+        updateHighlights()
+    }
+
+    func setFrequentExclusion(_ excluded: Bool, for app: AppItem, showFrequentApps: Bool) {
+        // A menu or accessibility action may outlive the settings state it displayed.
+        guard showFrequentApps, !app.isLauncher, catalogById[app.id] != nil,
+              excludedFromFrequent.contains(app.id) != excluded else { return }
+        if excluded {
+            excludedFromFrequent.insert(app.id)
+        } else {
+            excludedFromFrequent.remove(app.id)
+        }
+        defaults.set(excludedFromFrequent.sorted(), forKey: Self.frequentExclusionsKey)
         updateHighlights()
     }
 
@@ -181,7 +230,7 @@ final class OrbitPadViewModel: ObservableObject {
     }
 
     func updateHighlights() {
-        let ids = Set(collectAllAppIds(in: pages))
+        guard let ids = layoutAppIDs else { return }
         discovery.retain(visibleIDs: ids)
         if canSaveLayout, discovery != savedDiscovery {
             discovery.save(to: defaults)
@@ -192,7 +241,8 @@ final class OrbitPadViewModel: ObservableObject {
         var seen = Set<String>()
         let pins = layout.pinnedAppIDs?.filter { ids.contains($0) && seen.insert($0).inserted }
         layout.pinnedAppIDs = pins
-        let next = discovery.highlights(in: catalogById, pinnedIDs: pins ?? [])
+        let next = discovery.highlights(in: catalogById, pinnedIDs: pins ?? [],
+                                        excludedFromFrequent: excludedFromFrequent)
         guard next != highlights else { return }
         // The header requests visible shortcuts on demand. Eagerly queueing
         // every pin here would give offscreen icons priority over the grid.
@@ -224,10 +274,11 @@ final class OrbitPadViewModel: ObservableObject {
         deferredSnapshot = nil
         resetTransientState()
         pages = replacement.pages
+        rebuildLayoutAppIDs()
         canSaveLayout = true
         rebuildSearchIndex()
         updateHighlights()
-        IconCache.shared.preloadAsync(pages: pages, around: currentPage)
+        icons.preloadAsync(pages: pages, around: currentPage)
     }
 
     // MARK: - Scan merge
@@ -236,7 +287,17 @@ final class OrbitPadViewModel: ObservableObject {
         let refresh = CatalogGrouping.refresh(pages, from: scan, capacity: geometry.capacity,
                                               hidden: layout.hiddenBundleIdentifiers,
                                               excluded: layout.ungroupedAppIDs ?? [])
-        discovery.discover(refresh.discovered)
+        let now = ContinuousClock.now
+        discovery.discover(refresh.discovered.filter { (earlyOpens[$0.id] ?? now) <= now })
+        earlyOpens = earlyOpens.filter { $0.value > now && scan.apps[$0.key] == nil }
+        // An app may have opened before the first scan or while its installation
+        // was being indexed. Reconcile once, before publishing the new badges.
+        if discovery.hasNewApps && (isLoading || !refresh.discovered.isEmpty) {
+            for application in NSWorkspace.shared.runningApplications
+                where application.isFinishedLaunching && application.activationPolicy == .regular {
+                if let id = application.bundleIdentifier { discovery.clearNewMarker(for: id) }
+            }
+        }
         var updated = refresh.pages
         CatalogLayout.repairOverflow(in: &updated, capacity: geometry.capacity)
         applyPages(updated, changedFolders: refresh.changedFolders)
@@ -269,15 +330,16 @@ final class OrbitPadViewModel: ObservableObject {
 
     /// Keep usage across temporary absences. The live catalog filters the
     /// highlights themselves, while manually hidden apps lose their history.
-    private func collectAllAppIds(in pages: [Page]) -> [String] {
-        pages.flatMap { page in
-            page.items.flatMap { item -> [String] in
-                switch item {
-                case .app(let app): return layout.hiddenBundleIdentifiers.contains(app.id) ? [] : [app.id]
-                case .folder(let folder): return folder.children.map(\.id).filter { !layout.hiddenBundleIdentifiers.contains($0) }
-                }
+    private func rebuildLayoutAppIDs() {
+        var ids = Set<String>()
+        for item in pages.lazy.flatMap(\.items) {
+            switch item {
+            case .app(let app): ids.insert(app.id)
+            case .folder(let folder): ids.formUnion(folder.children.lazy.map(\.id))
             }
         }
+        ids.subtract(layout.hiddenBundleIdentifiers)
+        layoutAppIDs = ids
     }
 
     // MARK: - Mutation helpers
@@ -285,7 +347,8 @@ final class OrbitPadViewModel: ObservableObject {
     /// Only committed mutations write to disk. Paging alone is session state.
     private func commitLayout() {
         let pagesChanged = layout.pages != pages
-        if pagesChanged || searchIndex == nil { rebuildSearchIndex() }
+        if pagesChanged || layoutAppIDs == nil { rebuildLayoutAppIDs() }
+        if pagesChanged || (searchIndex == nil && searchIndexTask == nil) { rebuildSearchIndex() }
         updateHighlights()
         guard pagesChanged else { return }
         layout.pages = pages
@@ -323,8 +386,9 @@ final class OrbitPadViewModel: ObservableObject {
 
     private func rebuildSearchIndex() {
         searchIndexTask?.cancel()
+        // Preserve the last complete cache across consecutive edits. It must
+        // never answer new queries until the current layout is indexed.
         let previous = searchIndex
-        searchIndex = nil
         // Keep unchanged matches visible while rebuilding. A removed app or
         // a folder with different children must stop accepting clicks now.
         if !searchResults.isEmpty {
@@ -340,6 +404,7 @@ final class OrbitPadViewModel: ObservableObject {
         searchIndexTask = Task { [weak self, pages] in
             let index = await LauncherSearchIndex.prepare(pages: pages, reusing: previous)
             guard !Task.isCancelled, let self else { return }
+            searchIndexTask = nil
             searchIndex = index
             if !searchQuery.isEmpty { replaceMatches(index.results(for: searchQuery)) }
         }
@@ -355,23 +420,29 @@ final class OrbitPadViewModel: ObservableObject {
     }
 
     func updateSearch() {
-        searchResults = searchQuery.isEmpty ? [] : searchIndex?.results(for: searchQuery) ?? []
+        searchResults = searchQuery.isEmpty || isPreparingSearch ? [] : searchIndex?.results(for: searchQuery) ?? []
         selection = nil
     }
 
     // MARK: - Launch
 
-    func launch(_ app: AppItem) {
-        Task {
-            do {
-                try await LauncherService.launch(url: app.bundleURL)
-                recordLaunch(id: app.id)
-            } catch CocoaError.fileNoSuchFile {
-                // Let the normal scan reconcile a moved app with its saved slot.
-                await refreshCatalog()
-            } catch {
-                log.error("Launch failed: \(error.localizedDescription)")
-            }
+    func launch(_ app: AppItem, source: AppDiscovery.LaunchSource,
+                open: @MainActor (URL) async throws -> Void = LauncherService.launch) async {
+        // Every launch path dismisses the panel. Reopening our own bundle would
+        // also deliver a Dock reopen event and could immediately show it again.
+        // A catalog refresh can finish during the icon's press animation.
+        // Resolve the current bundle by identity before handing off to macOS.
+        guard !app.isLauncher, let current = catalogById[app.id], !current.isHidden,
+              layoutAppIDs?.contains(app.id) == true, pendingLaunches.insert(app.id).inserted else { return }
+        defer { pendingLaunches.remove(app.id) }
+        do {
+            try await open(current.bundleURL)
+            recordLaunch(id: app.id, source: source)
+        } catch CocoaError.fileNoSuchFile {
+            // Let the normal scan reconcile a moved app with its saved slot.
+            await refreshCatalog()
+        } catch {
+            log.error("Launch failed: \(error.localizedDescription)")
         }
     }
 
@@ -426,7 +497,7 @@ final class OrbitPadViewModel: ObservableObject {
     }
 
     func openFolderItem(_ folder: FolderItem) {
-        IconCache.shared.preloadAsync(apps: folder.children)
+        icons.preloadAsync(apps: folder.children)
         openFolder = folder
     }
 
@@ -477,7 +548,7 @@ final class OrbitPadViewModel: ObservableObject {
         let app = request.app
         guard !app.isSystemApp else { throw LauncherError.trashForbiddenSystem(app.bundleURL) }
         // A rescan can replace the app while its confirmation sheet is open.
-        guard let current = catalogById[app.id], !current.isHidden, !current.isSystemApp,
+        guard let current = catalogById[app.id], current.canMoveToTrash,
               current.bundleURL == app.bundleURL, request.target.matches(current.bundleURL) else {
             throw LauncherError.trashFailed(app.bundleURL)
         }
@@ -492,6 +563,7 @@ final class OrbitPadViewModel: ObservableObject {
         removalRevision += 1
         deferredSnapshot = nil
         latestSnapshot = nil
+        icons.invalidate(app)
         catalogById.removeValue(forKey: app.id)
         removeApplications([app.id], hide: false)
     }

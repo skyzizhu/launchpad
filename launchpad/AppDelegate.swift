@@ -839,8 +839,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  app.activationPolicy == .regular, let id = app.bundleIdentifier else { return }
-            Task { @MainActor [weak self] in self?.viewModel.recordLaunch(id: id) }
+                  let id = app.bundleIdentifier, app.activationPolicy != .prohibited else { return }
+            let countLaunch = app.activationPolicy == .regular
+            Task { @MainActor [weak self] in
+                if countLaunch { self?.viewModel.recordLaunch(id: id, source: .workspace) }
+                else { self?.viewModel.recordActivation(id: id) }
+            }
         }
         workspaceActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
@@ -853,7 +857,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return
             }
             MainActor.assumeIsolated {
-                guard let self, application.ownsMenuBar else { return }
+                guard let self else { return }
+                if let id = application.bundleIdentifier { self.viewModel.recordActivation(id: id) }
+                guard application.ownsMenuBar else { return }
                 let previous = self.lastExternalApplication
                 self.lastExternalApplication = application
                 if self.dockReturnOwner?.processIdentifier != application.processIdentifier {

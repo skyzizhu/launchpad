@@ -96,6 +96,7 @@ final class DockShortcutTests: XCTestCase {
         let store = DockShortcutStore()
         let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 560, height: 220),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.animationBehavior = .none
         panel.ignoresMouseEvents = true
         panel.alphaValue = 0
         panel.contentView = NSHostingView(rootView: ScrollView {

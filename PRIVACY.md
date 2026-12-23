@@ -10,9 +10,11 @@ This policy explains how [skyzizhu](https://github.com/skyzizhu), the developer 
 
 ## App discovery, search and recommendations
 
-- **Finding apps.** LaunchSpace scans accessible application folders on your Mac and mounted volumes and monitors those folders for changes. It reads names, aliases, bundle identifiers, paths, icons and available dates added or created to display, search and arrange apps. It caches icons in memory, matches queries locally and does not save a search history.
+- **Finding apps.** LaunchSpace scans accessible application folders on your Mac and mounted volumes and monitors those folders for changes. It reads names, aliases, bundle identifiers, paths, icons and available dates added, created or modified to display, search and arrange apps. It uses the modification date to refresh cached icons. It keeps icons in memory, matches queries locally and does not save a search history.
 - **Restoring your layout.** LaunchSpace saves app entries, page order, icon positions, folders and their names, hidden items and pins to restore your arrangement.
-- **Showing new and frequent apps.** While running, even with the panel hidden, LaunchSpace receives app launch notifications from macOS. This means recognized apps opened from Finder, the Dock or other sources may count toward recommendations. LaunchSpace also counts successful opens from the launcher. It stores a usage score, most recent launch time and discovery time locally by app identifier. It does not keep a list of every launch or read documents or conversations inside other apps.
+- **Showing new and frequent apps.** While running, even with the panel hidden, LaunchSpace receives app launch notifications from macOS. This means recognized apps opened from Finder, the Dock or other sources may count toward recommendations. LaunchSpace also counts successful opens from the launcher. It stores a usage score, the time and weight of the last counted launch, and the discovery time locally by app identifier. The weight depends on how the app was opened and helps avoid counting a launch twice. It does not keep a list of every launch or read documents or conversations inside other apps.
+- LaunchSpace also receives app activation notifications to clear the new-app marker. Switching to a running app does not increase its score. If an app opens before the scan finds it, LaunchSpace can match its identifier in memory for up to one minute to avoid marking it as new.
+- Choosing **Hide from Frequent** saves the app identifier locally. The app stays out of recommendations while its usage score continues to update. Choose **Allow in Frequent** to undo this preference.
 
 ## Shortcuts, gestures and login
 
@@ -33,7 +35,9 @@ Built-in backgrounds use images included with the app. If you select your deskto
 
 LaunchSpace asks macOS to open the app you select. When you drag an app out of the launcher, macOS makes its file URL available to the drop destination, such as the Dock. Hiding an icon leaves the application file in place.
 
-Only after you confirm Move to Trash does LaunchSpace send the selected app’s path, bundle identifier and file identity to the bundled DockBadgeReader component on your Mac. It runs outside the main app’s sandbox with your user permissions, checks the app’s location and identity, and requests a move to the macOS Trash. LaunchSpace never falls back to permanent deletion or stores continuing write access for this operation.
+Only after you confirm Move to Trash does LaunchSpace send the selected app’s path, bundle identifier and file identity to the bundled DockBadgeReader component on your Mac. It runs outside the main app’s sandbox with your user permissions, checks the app’s location and identity, and requests a move to the macOS Trash. LaunchSpace never falls back to permanent deletion.
+
+If the standard operation fails for a local app, LaunchSpace may ask for permission to control Finder. It sends Finder a request to move only the confirmed application to the Trash after checking its identity again. It does not read your Finder selection. macOS manages this permission. You can revoke it in System Settings → Privacy & Security → Automation.
 
 ## Retention and deletion
 

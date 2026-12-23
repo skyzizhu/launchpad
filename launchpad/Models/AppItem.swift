@@ -25,6 +25,8 @@ struct AppItem: Codable, Identifiable, Hashable {
     var lastSeenAt: Date
     /// Finder date added, falling back to creation date on other filesystems.
     var installedAt: Date?
+    /// Version the cached artwork independently of the install date and grid order.
+    var bundleModifiedAt: Date?
 
     init(bundleIdentifier: String,
          displayName: String,
@@ -46,6 +48,12 @@ struct AppItem: Codable, Identifiable, Hashable {
         self.isHidden = isHidden
         self.lastSeenAt = lastSeenAt
     }
+
+    static let launcherID = Bundle.main.bundleIdentifier ?? "com.iashes.launchpad"
+    var isLauncher: Bool { id == Self.launcherID }
+
+    // Keep grid controls, confirmation and the final catalog check in sync.
+    var canMoveToTrash: Bool { !isSystemApp && !isHidden && !isLauncher }
 
     static let safariID = "com.apple.Safari"
 

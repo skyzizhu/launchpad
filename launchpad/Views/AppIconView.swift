@@ -127,9 +127,9 @@ struct AppIconView: View, Equatable {
         cell
             .help(item.displayName)
             .contextMenu {
-                Button(settings.text(.open), action: onClick)
+                Button(settings.text(item.app?.isLauncher == true ? .dismissLauncher : .open), action: onClick)
                 if let app = item.app {
-                    AppPinButton(app: app)
+                    AppShortcutActions(app: app)
                     Button(settings.text(.showInFinder), action: onShowInFinder)
                     Button(settings.text(.removeFromOrbitPad), action: onRemove)
                 }
@@ -140,7 +140,7 @@ struct AppIconView: View, Equatable {
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { onClick() }
             .accessibilityActions {
-                if let app = item.app { AppPinButton(app: app) }
+                if let app = item.app { AppShortcutActions(app: app) }
                 if showsDeleteBadge {
                     Button(settings.text(.moveToTrash), action: onDeleteRequest)
                 }
@@ -183,7 +183,7 @@ struct AppIconView: View, Equatable {
 
     private var showsDeleteBadge: Bool {
         guard isEditing, let app = item.app else { return false }
-        return !app.isSystemApp
+        return app.canMoveToTrash
     }
 
     private var deleteButton: some View {
@@ -254,7 +254,8 @@ struct AppIconView: View, Equatable {
     }
 
     private var accessibilityHint: String {
-        item.isFolder
+        if item.app?.isLauncher == true { return settings.text(.dismissLauncher) }
+        return item.isFolder
             ? settings.text(.folderHint)
             : settings.format(.appHint, item.displayName)
     }

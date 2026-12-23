@@ -6,7 +6,7 @@ extension EnvironmentValues {
     @Entry var desktopFrostHeader = false
 }
 
-struct AppPinButton: View {
+struct AppShortcutActions: View {
     let app: AppItem
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var viewModel: OrbitPadViewModel
@@ -15,6 +15,13 @@ struct AppPinButton: View {
         let pinned = viewModel.highlights.pinned.contains { $0.id == app.id }
         Button(settings.text(pinned ? .unpinApp : .pinApp), systemImage: pinned ? "pin.slash" : "pin") {
             viewModel.togglePin(app)
+        }
+        if !app.isLauncher && settings.showFrequentApps {
+            let excluded = viewModel.excludedFromFrequent.contains(app.id)
+            Button(settings.text(excluded ? .allowFrequent : .excludeFrequent),
+                   systemImage: excluded ? "eye" : "eye.slash") {
+                viewModel.setFrequentExclusion(!excluded, for: app, showFrequentApps: settings.showFrequentApps)
+            }
         }
     }
 }
@@ -66,7 +73,6 @@ struct NewAppBadge: View {
             .padding(.horizontal, 6)
             .frame(height: 17)
             .background(Color(red: 0.04, green: 0.37, blue: 0.86), in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(0.55), lineWidth: 1) }
             .fixedSize()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -218,11 +224,11 @@ struct LauncherHeader: View {
         .help(app.displayName)
         .accessibilityLabel("\(title), \(app.displayName)")
         .contextMenu {
-            Button(settings.text(.open)) { onLaunch(app) }
-            AppPinButton(app: app)
+            Button(settings.text(app.isLauncher ? .dismissLauncher : .open)) { onLaunch(app) }
+            AppShortcutActions(app: app)
             Button(settings.text(.showInFinder)) { LauncherService.showInFinder(app.bundleURL) }
         }
-        .accessibilityActions { AppPinButton(app: app) }
+        .accessibilityActions { AppShortcutActions(app: app) }
     }
 
     @ViewBuilder private func shortcuts(_ apps: ArraySlice<AppItem>, title: String, showTitle: Bool,

@@ -16,7 +16,7 @@ extension OrbitPadRootView {
 
         switch item {
         case .app(let app):
-            launch(app: app, itemId: item.id)
+            launch(app: app, itemId: item.id, source: viewModel.searchQuery.isEmpty ? .launcher : .search)
         case .folder(let folder):
             beginOpenFolder(folder)
         }
@@ -28,7 +28,7 @@ extension OrbitPadRootView {
         handleTap(item)
     }
 
-    func launch(app: AppItem, itemId: String) {
+    func launch(app: AppItem, itemId: String, source: AppDiscovery.LaunchSource = .launcher) {
         guard isPresented, !actions.isLaunching else { return }
         viewModel.selection = nil
         actions.launchingID = itemId
@@ -45,10 +45,13 @@ extension OrbitPadRootView {
             withAnimation(LaunchpadAnimation.launchPressAnimation) {
                 actions.phase = .released
             }
-            // The panel fades the grid, search field, page control and glass together.
-            viewModel.launch(app)
-            dismissPanel()
+            launchAndDismiss(app, source: source)
         }
+    }
+
+    func launchAndDismiss(_ app: AppItem, source: AppDiscovery.LaunchSource) {
+        Task { @MainActor [viewModel] in await viewModel.launch(app, source: source) }
+        dismissPanel()
     }
 
     func showInFinder(_ item: GridItem) {
@@ -70,12 +73,15 @@ extension OrbitPadRootView {
             defer { actions.movingToTrash = false }
             do {
                 try await viewModel.trash(request)
+            } catch LauncherError.trashAutomationDenied {
+                actions.trashError = (app, settings.text(.trashAutomationDenied), .automation)
             } catch CocoaError.userCancelled {
                 return
             } catch {
-                let message = TrashTarget.needsAccess(error)
+                let denied = TrashTarget.needsAccess(error)
+                let message = denied
                     ? settings.format(.trashFinderFallback, app.displayName) : error.localizedDescription
-                actions.trashError = (app, message)
+                actions.trashError = (app, message, denied ? .management : nil)
             }
         }
     }
@@ -83,9 +89,9 @@ extension OrbitPadRootView {
     func requestTrash(_ item: GridItem) {
         markItemInteraction()
         guard !actions.movingToTrash, actions.pendingTrash == nil, !gridDragSession.isDragging,
-              let app = item.app, !app.isSystemApp, !app.isHidden else { return }
+              let app = item.app, app.canMoveToTrash else { return }
         guard let request = TrashRequest(app) else {
-            actions.trashError = (app, settings.format(.trashFailed, app.displayName))
+            actions.trashError = (app, settings.format(.trashFailed, app.displayName), nil)
             return
         }
         actions.pendingTrash = request
@@ -99,7 +105,8 @@ final class LauncherItemState {
     var phase: LaunchpadIconLaunchPhase = .idle
     var launchingID: String?
     var pendingTrash: TrashRequest?
-    var trashError: (app: AppItem, message: String)?
+    enum TrashPermission { case automation, management }
+    var trashError: (app: AppItem, message: String, permission: TrashPermission?)?
     var movingToTrash = false
     @ObservationIgnored var launchTask: Task<Void, Never>?
     @ObservationIgnored var lastInteraction = Date.distantPast

@@ -130,6 +130,14 @@ struct OrbitPadRootView: View {
             get: { actions.trashError != nil },
             set: { if !$0 { actions.trashError = nil } }
         ), presenting: actions.trashError) { failure in
+            if let permission = failure.permission {
+                Button(settings.text(permission == .automation ? .openAutomation : .appManagement)) {
+                    let pane = permission == .automation ? "Privacy_Automation" : "Privacy_AppBundles"
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
             Button(settings.text(.showInFinder)) { LauncherService.showInFinder(failure.app.bundleURL) }
             Button(settings.text(.ok), role: .cancel) { actions.trashError = nil }
         } message: { failure in

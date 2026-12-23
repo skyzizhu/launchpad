@@ -24,6 +24,7 @@ struct AppCatalogSnapshot: Sendable {
             guard let old = other.apps[id] else { return false }
             return old.bundleURL == app.bundleURL && old.displayName == app.displayName
                 && old.aliases == app.aliases && old.isHidden == app.isHidden
+                && old.bundleModifiedAt == app.bundleModifiedAt
                 && old.isSystemApp == app.isSystemApp && old.installedAt == app.installedAt
         } && orderedFolders.elementsEqual(other.orderedFolders) {
             $0.id == $1.id && $0.name == $1.name && $0.children.map(\.id) == $1.children.map(\.id)
@@ -100,6 +101,36 @@ actor AppCatalogService {
             }
         }
 
+        // An absent ID alone can mean a disconnected drive, a permission
+        // failure or a bundle whose metadata is being updated.
+        let readable = results.compactMap { $0.readableRoot?.standardizedFileURL.path }
+        var removed = Set<String>()
+        func check(_ app: AppItem) {
+            // Use the same stable timestamp in the header, folders and grid.
+            // Scan time alone must not invalidate every shortcut on a refresh.
+            if byId[app.id] != nil {
+                byId[app.id]?.lastSeenAt = app.lastSeenAt
+                return
+            }
+            let path = app.bundleURL.standardizedFileURL.path
+            guard readable.contains(where: { path.hasPrefix($0 + "/") }) else { return }
+            do {
+                _ = try FileManager.default.attributesOfItem(atPath: path)
+            } catch CocoaError.fileReadNoSuchFile {
+                removed.insert(app.id)
+            } catch {
+                // An inaccessible app is not a confirmed removal.
+            }
+        }
+        for page in saved {
+            for item in page.items {
+                switch item {
+                case .app(let app): check(app)
+                case .folder(let folder): folder.children.forEach(check)
+                }
+            }
+        }
+
         var grouped = Set<String>()
         let orderedFolders = folderOrder.compactMap { source -> CatalogFolder? in
             var seen = Set<String>()
@@ -120,30 +151,6 @@ actor AppCatalogService {
         }
         let ordered = byId.values.sorted { lhs, rhs in
             lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
-        }
-        // An absent ID alone can mean a disconnected drive, a permission
-        // failure or a bundle whose metadata is being updated.
-        let readable = results.compactMap { $0.readableRoot?.standardizedFileURL.path }
-        var removed = Set<String>()
-        func check(_ app: AppItem) {
-            guard byId[app.id] == nil else { return }
-            let path = app.bundleURL.standardizedFileURL.path
-            guard readable.contains(where: { path.hasPrefix($0 + "/") }) else { return }
-            do {
-                _ = try FileManager.default.attributesOfItem(atPath: path)
-            } catch CocoaError.fileReadNoSuchFile {
-                removed.insert(app.id)
-            } catch {
-                // An inaccessible app is not a confirmed removal.
-            }
-        }
-        for page in saved {
-            for item in page.items {
-                switch item {
-                case .app(let app): check(app)
-                case .folder(let folder): folder.children.forEach(check)
-                }
-            }
         }
         return AppCatalogSnapshot(apps: byId, ordered: ordered, orderedFolders: orderedFolders, removedIDs: removed)
     }
@@ -357,7 +364,10 @@ actor AppCatalogService {
             isSystemApp: isSystem,
             lastSeenAt: Date()
         )
-        let dates = try? publicURL.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey])
+        let dates = try? publicURL.resourceValues(forKeys: [
+            .addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey
+        ])
+        app.bundleModifiedAt = dates?.contentModificationDate
         app.installedAt = dates?.addedToDirectoryDate ?? dates?.creationDate
         return app
     }

@@ -30,12 +30,18 @@ final class IconCache: ObservableObject {
     private var requested = ArraySlice<String>()
     private var upcoming = ArraySlice<String>()
     private var inFlight = Set<String>()
+    private var invalidatedInFlight = Set<String>()
     private var pixels = 160
     private let renderSize = CGSize(width: 64, height: 64)
     private lazy var emptyIcon = NSImage(size: renderSize)
     private lazy var placeholder = NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? emptyIcon
 
-    private init() {
+    private let renderer: @MainActor (String, Int) async -> CGImage?
+
+    init(renderer: @escaping @MainActor (String, Int) async -> CGImage? = { path, pixels in
+        await IconCache.render(path, pixels: pixels)
+    }) {
+        self.renderer = renderer
         images.totalCostLimit = Self.cacheBudget
         images.countLimit = 480
     }
@@ -51,6 +57,14 @@ final class IconCache: ObservableObject {
         guard pixels != next else { return }
         if next > pixels { images.removeAllObjects() }
         pixels = next
+    }
+
+    func invalidate(_ app: AppItem) {
+        let path = app.bundleURL.path
+        images.removeObject(forKey: path as NSString)
+        // A worker may still be rasterizing the previous bundle at this path.
+        // Keep its observer alive and retry the request against the new bundle.
+        if inFlight.contains(path) { invalidatedInFlight.insert(path) }
     }
 
     func appIcon(for app: AppItem) -> NSImage {
@@ -167,13 +181,15 @@ final class IconCache: ObservableObject {
                   inFlight.insert(path).inserted else { continue }
             let size = pixels
             Task {
-                let bitmap = await Self.render(path, pixels: size)
+                let bitmap = await renderer(path, size)
                 inFlight.remove(path)
                 defer { fillWorkers() }
-                guard size >= pixels else {
+                guard invalidatedInFlight.remove(path) == nil, size >= pixels else {
                     if loadingEntries[path] != nil { requested.append(path) }
                     return
                 }
+                // Do not pin a failed speculative warmup in the cache.
+                guard bitmap != nil || loadingEntries[path] != nil else { return }
                 let entry = loadingEntries.removeValue(forKey: path) ?? Entry()
                 entry.bitmap = bitmap
                 entry.image = bitmap.map { NSImage(cgImage: $0, size: renderSize) } ?? placeholder
@@ -199,6 +215,8 @@ final class IconCache: ObservableObject {
     /// and draw them here so SwiftUI never requests a new rendition over XPC
     /// for each intermediate icon size during a folder transition.
     nonisolated private static func rasterizedIcon(path: String, pixels: Int) -> CGImage? {
+        // A queued warmup can outlive an uninstalled app or a mounted volume.
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
         let url = iconURL(for: URL(fileURLWithPath: path))
         let source = NSWorkspace.shared.icon(forFile: url.path)
         var rect = CGRect(x: 0, y: 0, width: pixels, height: pixels)

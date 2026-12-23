@@ -45,6 +45,27 @@ final class AppDiscoveryTests: XCTestCase {
         XCTFail("Missing 1x or 2x shortcut rendition")
     }
 
+    @MainActor
+    func testReplacementDuringWarmupDiscardsTheOldIconAndReloadsOnce() async throws {
+        let item = app("Replacement")
+        let loaded = expectation(description: "Replaced app rendered")
+        var renders = 0
+        let cache = IconCache { _, _ in
+            renders += 1
+            if renders == 2 { loaded.fulfill() }
+            return nil
+        }
+        // The first request has been scheduled but the renderer has not run yet.
+        _ = cache.appIcon(for: item)
+        cache.invalidate(item)
+        cache.invalidate(item)
+        _ = cache.appIcon(for: item)
+        await fulfillment(of: [loaded], timeout: 2)
+        _ = cache.appIcon(for: item)
+        await Task.yield()
+        XCTAssertEqual(renders, 2)
+    }
+
     func testDuplicateScanEntriesOnlyDiscoverAndAppendAnAppOnce() {
         let a = app("A"), b = app("B")
         let scan = AppCatalogSnapshot(apps: [a.id: a, b.id: b], ordered: [a, b, b, a], orderedFolders: [])
@@ -137,6 +158,30 @@ final class AppDiscoveryTests: XCTestCase {
         XCTAssertTrue(next.highlights(in: apps, now: now).newIDs.isEmpty)
     }
 
+    func testLauncherIsNeverNewAndLegacyCleanupPreservesOtherAppsAndPins() throws {
+        let suite = "DiscoveryTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let launcher = app(try XCTUnwrap(Bundle.main.bundleIdentifier))
+        let other = app("test.other")
+        let apps = [launcher.id: launcher, other.id: other]
+        let legacy: [String: Any] = [
+            "discoveries": [launcher.id: now.timeIntervalSinceReferenceDate,
+                            other.id: now.timeIntervalSinceReferenceDate],
+            "usage": [String: Any]()
+        ]
+        defaults.set(try JSONSerialization.data(withJSONObject: legacy), forKey: "LaunchSpace.discovery.v1")
+        var state = AppDiscovery.load(from: defaults)
+        XCTAssertEqual(state.highlights(in: apps, now: now).recent, [other])
+        state.discover([launcher], now: now)
+        state.save(to: defaults)
+        let restored = AppDiscovery.load(from: defaults)
+        XCTAssertEqual(restored, state)
+        let highlights = restored.highlights(in: apps, pinnedIDs: [launcher.id], now: now)
+        XCTAssertEqual(highlights.newIDs, [other.id])
+        XCTAssertEqual(highlights.pinned, [launcher])
+    }
+
     func testEveryNewAppHasBadgeEvenWhenHeaderIsFull() {
         let apps = (0..<10).map { app("App\($0)", age: Double($0)) }
         var state = AppDiscovery()
@@ -152,6 +197,7 @@ final class AppDiscoveryTests: XCTestCase {
         var state = AppDiscovery()
         state.discover([a, b], now: now)
         for id in [c.id, d.id] {
+            state.launched(id, now: now.addingTimeInterval(-10))
             state.launched(id, now: now.addingTimeInterval(-5))
             state.launched(id, now: now)
         }
@@ -242,6 +288,67 @@ final class AppDiscoveryTests: XCTestCase {
         XCTAssertTrue(opened.titles)
     }
 
+    func testOldHelperScoresAreRemovedButExplicitHelperLaunchesSurviveRestart() throws {
+        let suite = "DiscoveryTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let helper = app("com.apple.archiveutility", system: true)
+        let ordinary = app("com.apple.Preview", system: true)
+        let launcher = app(AppItem.launcherID)
+        let apps = Dictionary(uniqueKeysWithValues: [helper, ordinary, launcher].map { ($0.id, $0) })
+        let old = ["score": 4.0, "lastLaunch": now.timeIntervalSinceReferenceDate]
+        let legacy = ["usage": [helper.id: old, ordinary.id: old, launcher.id: old], "discoveries": [:]]
+        defaults.set(try JSONSerialization.data(withJSONObject: legacy), forKey: "LaunchSpace.discovery.v1")
+        var state = AppDiscovery.load(from: defaults)
+        for i in 1...10 {
+            let time = now.addingTimeInterval(Double(i * 5))
+            state.launched(helper.id, source: .workspace, now: time)
+            state.launched(launcher.id, source: .search, now: time)
+        }
+        XCTAssertEqual(state.highlights(in: apps, now: now).frequent, [ordinary])
+        for i in 1...3 { state.launched(helper.id, source: .launcher, now: now.addingTimeInterval(Double(i * 5 + 50))) }
+        state.save(to: defaults)
+        let restored = AppDiscovery.load(from: defaults)
+        let later = now.addingTimeInterval(75)
+        XCTAssertEqual(restored.highlights(in: apps, now: later).frequent, [ordinary, helper])
+        XCTAssertEqual(restored.highlights(in: apps, excludedFromFrequent: [ordinary.id], now: later).frequent, [helper])
+        XCTAssertEqual(restored.highlights(in: apps, pinnedIDs: [ordinary.id],
+                                           excludedFromFrequent: [ordinary.id], now: later).pinned, [ordinary])
+    }
+
+    func testLaunchSourcesDeduplicateAndFavorSearchOverExternalOpens() {
+        let search = app("search"), grid = app("grid"), external = app("external")
+        let apps = Dictionary(uniqueKeysWithValues: [search, grid, external].map { ($0.id, $0) })
+        let start = Calendar.current.startOfDay(for: now).addingTimeInterval(3600)
+        var state = AppDiscovery()
+        for i in 0..<2 {
+            let time = start.addingTimeInterval(Double(i * 5))
+            XCTAssertTrue(state.launched(search.id, source: .workspace, now: time))
+            XCTAssertTrue(state.launched(search.id, source: .search, now: time))
+            XCTAssertTrue(state.launched(grid.id, source: .launcher, now: time))
+            XCTAssertFalse(state.launched(grid.id, source: .workspace, now: time))
+            state.launched(external.id, source: .workspace, now: time)
+        }
+        XCTAssertTrue(state.highlights(in: apps, now: start.addingTimeInterval(6)).frequent.isEmpty)
+        let third = start.addingTimeInterval(10)
+        state.launched(search.id, source: .search, now: third)
+        state.launched(grid.id, source: .launcher, now: third)
+        state.launched(external.id, source: .workspace, now: third)
+        XCTAssertEqual(state.highlights(in: apps, now: third).frequent, [search, grid])
+    }
+
+    func testReturningOnAnotherDayOutranksSameDayOpens() {
+        let daily = app("daily"), burst = app("burst")
+        let apps = [daily.id: daily, burst.id: burst]
+        var state = AppDiscovery()
+        let noon = Calendar.current.startOfDay(for: now).addingTimeInterval(12 * 3600)
+        state.launched(daily.id, now: noon.addingTimeInterval(-86400))
+        state.launched(daily.id, now: noon)
+        state.launched(burst.id, now: noon.addingTimeInterval(-10))
+        state.launched(burst.id, now: noon)
+        XCTAssertEqual(state.highlights(in: apps, now: noon).frequent, [daily])
+    }
+
     func testFrequentSuggestionsAreLimitedToFiveAfterFilteringPins() {
         var state = AppDiscovery()
         let apps = (0..<7).map { app("App\($0)") }
@@ -262,8 +369,8 @@ final class AppDiscoveryTests: XCTestCase {
         state.launched(b.id, now: now.addingTimeInterval(-1))
         state.launched(b.id, now: now)
         XCTAssertTrue(state.highlights(in: apps, now: now).frequent.isEmpty)
-        for i in 1...4 { state.launched(a.id, now: now.addingTimeInterval(-14 * 86400 + Double(i) * 10)) }
-        for i in 1...2 { state.launched(b.id, now: now.addingTimeInterval(Double(i) * 10)) }
+        for i in 1...6 { state.launched(a.id, now: now.addingTimeInterval(-14 * 86400 + Double(i) * 5)) }
+        for i in 1...3 { state.launched(b.id, now: now.addingTimeInterval(Double(i) * 5)) }
         XCTAssertEqual(state.highlights(in: apps, now: now.addingTimeInterval(20)).frequent, [b, a])
         state.retain(visibleIDs: [a.id], now: now.addingTimeInterval(20))
         XCTAssertEqual(state.highlights(in: apps, now: now.addingTimeInterval(20)).frequent, [a])
@@ -277,6 +384,9 @@ final class AppDiscoveryTests: XCTestCase {
         let first = snapshot(a)
         a.lastSeenAt = now
         XCTAssertTrue(first.matches(snapshot(a)))
+        a.bundleModifiedAt = now
+        XCTAssertFalse(first.matches(snapshot(a)))
+        a.bundleModifiedAt = nil
         a.bundleURL = URL(filePath: "/Applications/New/App.app")
         XCTAssertFalse(first.matches(snapshot(a)))
     }

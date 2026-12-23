@@ -1,6 +1,26 @@
 import Foundation
 import Observation
 
+/// Preserve the last good labels through a brief Dock or XPC restart.
+/// Permission changes must clear them immediately and never trigger a prompt.
+struct DockBadgePolling {
+    private var failures = 0
+
+    mutating func nextDelay(after status: DockBadgeStatus) -> Duration? {
+        switch status {
+        case .ready:
+            failures = 0
+            return .seconds(3)
+        case .permissionRequired:
+            failures = 0
+            return nil
+        case .unavailable:
+            failures += 1
+            return failures <= 3 ? .seconds(1 << (failures - 1)) : nil
+        }
+    }
+}
+
 /// Keep Dock badges out of the catalog, usage history and saved layout.
 /// All visibility changes and preference updates are serialized on the main actor.
 @MainActor @Observable
@@ -14,6 +34,7 @@ final class DockBadgeStore {
     @ObservationIgnored private var timeout: Task<Void, Never>?
     @ObservationIgnored private var visible = false
     @ObservationIgnored private var showsBadges = false
+    @ObservationIgnored private var polling = DockBadgePolling()
 
     func setEnabled(_ enabled: Bool) {
         guard showsBadges != enabled else { return }
@@ -29,6 +50,7 @@ final class DockBadgeStore {
 
     private func updateMonitoring() {
         stopRequest()
+        polling = DockBadgePolling()
         if !visible || !showsBadges {
             if !badges.isEmpty { badges = [:] }
             if !showsBadges { badgeStatus = nil }
@@ -76,11 +98,15 @@ final class DockBadgeStore {
 
     private func finishRead(_ labels: [String: String], status: DockBadgeStatus) {
         stopRequest()
-        if status != badgeStatus { badgeStatus = status }
-        if badges != labels { badges = labels }
-        guard visible, showsBadges, status == .ready else { return }
+        let delay = visible && showsBadges ? polling.nextDelay(after: status) : nil
+        if status != .unavailable || delay == nil {
+            if status != badgeStatus { badgeStatus = status }
+            let next = status == .ready && visible ? labels : [:]
+            if badges != next { badges = next }
+        }
+        guard let delay else { return }
         refresh = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            do { try await Task.sleep(for: delay) } catch { return }
             self?.readBadges()
         }
     }
