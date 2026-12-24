@@ -1,8 +1,10 @@
-# LaunchSpace: A Native macOS App Launcher
+# LaunchSpace for Mac
 
 [简体中文](README.zh-CN.md) | **English** | [Privacy Policy](PRIVACY.md)
 
-LaunchSpace is an independently developed application launcher and organizer for macOS 26 and later. Built with SwiftUI and AppKit, it provides an adaptive floating panel, horizontal paging or continuous vertical scrolling, folders, search, keyboard navigation, and drag-and-drop organization under an original product identity and implementation.
+LaunchSpace is a native Launchpad alternative for macOS Tahoe 26 and later. Arrange icons in folders and pages, pinch to open the grid, or switch to continuous scrolling without losing your order.
+
+[Official website and Mac download](https://microqtum.com/) · [Try the interactive launcher](https://microqtum.com/#demo) · [Trackpad gestures](https://microqtum.com/#gestures)
 
 The panel defaults to frosted glass. You can select Liquid Glass in Settings → General. The panel centers in the usable area of the current display, leaving the menu bar and Dock accessible. Landscape displays have wider side margins. Portrait displays have larger top and bottom margins. It does not copy Apple private resources or read or modify private system launcher databases.
 

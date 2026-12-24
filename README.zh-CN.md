@@ -1,8 +1,10 @@
-# LaunchSpace：原生 macOS 应用启动器
+# LaunchSpace 原生 Mac 启动台
 
 **简体中文** | [English](README.md) | [隐私政策](PRIVACY.zh-CN.md)
 
-LaunchSpace 是一款面向 macOS 26 及以上系统独立开发的应用启动器与整理工具。它使用 SwiftUI 与 AppKit 构建，以原创的产品名称、图标、设置体验和代码实现，提供自适应悬浮面板、横向分页或纵向连续滚动、文件夹、搜索、键盘导航和拖拽整理。
+LaunchSpace 是为 macOS 26 Tahoe 及后续版本打造的原生启动台替代工具。用触控板捏合打开，自定义图标位置和文件夹，也可以在横向翻页和纵向滚动之间切换，保留熟悉的排列。
+
+[官网与 Mac 版下载](https://microqtum.com/zh-hans/) · [在线体验启动台](https://microqtum.com/zh-hans/#demo) · [触控板手势](https://microqtum.com/zh-hans/#gestures)
 
 LaunchSpace 默认使用毛玻璃，可在「设置 → 通用」切换到液态玻璃。面板在当前显示器的可用区域内居中，保留系统菜单栏和 Dock。面板按屏幕比例分配留白，横屏两侧更宽，竖屏上下更宽。它不复制 Apple 私有资源，也不读取或修改系统应用启动器的私有数据库。
 
